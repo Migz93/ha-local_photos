@@ -150,7 +150,7 @@ The owner may explicitly request a commit-only or validation-only task.
 
 Automatically run the host's Claude cross-AI review against the intended
 `origin/main` base and committed head. Record exact revisions and saved runs in
-ignored `LOCAL.md`. Assess findings; after fixes, obtain a clean delta and then
+private task storage. Assess findings; after fixes, obtain a clean delta and then
 an independent clean full review. A changed base or rewritten history needs a
 new full review. Preserve separate owner gates for PR creation, CodeRabbit,
 merging, version changes and releases. Never recursively launch reviews from a
@@ -164,7 +164,7 @@ a time and repeat cross-AI clearance after CodeRabbit-driven edits.
 
 After implementation validation and reviews finish, remove the idle devcontainer even when a PR or owner decision is still pending; recreate it for follow-up work.
 
-At task closeout, check concurrent use and exact container identity/mounts,
+Follow [Docker cleanup at task closeout](#docker-cleanup-at-task-closeout). Check concurrent use and exact container identity/mounts,
 then stop and remove the task's devcontainer. It must have only its source bind
 and disposable tmpfs mounts, with no persistent volumes. Preserve unexpected
 mounts/resources and report deferred cleanup. Remove only task-owned temporary
@@ -173,8 +173,19 @@ After a verified merge or explicit discard, remove only that task's branches
 and return a clean checkout to updated `main`. A closed unmerged PR does not
 authorize discarding its branch. Report pending work on disconnected clients.
 
-Keep host paths, launcher commands, review records and runtime evidence in
-ignored `LOCAL.md`; never publish credentials, HA data or host-private details.
+Keep host paths and launcher commands in ignored `LOCAL.md`. Keep review records and runtime evidence in private task storage. Never publish credentials, Home Assistant data or host-private details.
+
+## Docker cleanup at task closeout
+
+Apply this checklist after successful validation, failed checks and cancellation.
+Follow the project's teardown timing, active-job checks and deployment gates.
+
+1. Record exact container names and IDs, image tags and IDs, volume names and any isolated builder name in the private task record as resources are created. Keep host setup in the local runbook.
+2. Before removal, confirm task ownership, inspect mounts and check references from running and stopped containers, builds and concurrent work. A name prefix alone does not establish ownership. Defer cleanup if ownership or use is unclear.
+3. Stop and remove task-owned disposable containers, then remove unused task-owned disposable volumes and superseded candidate, test and generated devcontainer images. Remove images by exact recorded tag or ID without forcing removal. Preserve resources needed for pending work and keep live images, persistent data and explicitly retained volumes.
+4. For each rollback tag created, record what it protects and when to review it. Remove a retired fallback only after the owner releases it and the image is verified unused. Retain the recovery record under the project's recovery policy.
+5. Run `docker buildx du --builder <name>` to check cache usage and reclaimable space for the selected builder. Reclaim isolated task cache only after confirming the builder is task-owned and idle. Manage shared cache separately under a builder-scoped maintenance policy with age or size limits and an active-build check. Keep host-wide pruning out of task closeout.
+6. Verify removals and record retained or deferred resources and the reason in the private task handoff.
 
 ## Custom Integration Flexibility
 
