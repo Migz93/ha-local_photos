@@ -127,14 +127,14 @@ What it requires:
   place and answer them honestly.
 
 This project goes further than OHF does: **agents never open an issue, pull request, or comment on an OHF repository
-at all**, reviewed or not. Prepare the material locally and hand it to a human to submit.
+at all**, reviewed or not ([`AGENTS.md`](AGENTS.md)). Prepare the material locally and hand it to a human to submit.
 That is this project's rule, not OHF's wording of it.
 
 Home Assistant also runs AI review bots of its own. Their comments are not authoritative — maintainers decide.
 
 The Marketplace catalog, [hacs/default](https://github.com/hacs/default), is run by the HACS team, not by OHF, so the
 OHF policy does not govern it; follow that repository's own rules, and see
-[`ha-marketplace`](.agents/skills/ha-marketplace/SKILL.md) for how the submission is prepared.
+`haci-marketplace` for how the submission is prepared.
 
 ## Purpose of this blueprint
 

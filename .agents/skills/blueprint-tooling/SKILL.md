@@ -77,21 +77,23 @@ script/build             # build the integration as it ships (--zip, --in-place)
 script/decisions         # write (--check: verify) the decision record index (also part of lint / lint-check)
 script/ha-version-sync   # align the pinned Home Assistant version across config files, and mise's Python with it
 script/setup/toolchain   # install the tools mise.toml pins (--install-mise: mise itself too) — run by bootstrap
-script/setup/agent-plugins # install the haci plugins at the tag .claude/settings.json pins (--check: the 3 agents agree)
+script/setup/agent-plugins # install the haci plugins at the tag .claude/settings.json pins (--check: the agent settings agree)
+script/haci-vendor       # copy the pinned haci skills' rules into .agents/instructions/haci.*.instructions.md (--check)
 script/setup/github      # apply the GitHub settings and .github/rulesets/ (--dry-run first) — see REPOSITORY_SETUP.md
-script/secret-scan       # on-demand --staged scan, a --range, or --all of the history
+script/secret-scan       # betterleaks over --staged changes (the commit hook), a --range, or --all of the history
 script/clean             # remove caches, logs, build artifacts
+script/prune-blueprint   # list (--apply: remove) blueprint-only leftovers; ignore them and project-owned paths in .templatesyncignore
 script/help              # list every script with its description
 ```
 
 `script/develop` is a **takeover**, not a "start if needed" — the run-loop rules, and why, are in
-[`ha-coordinator-debug`](../ha-coordinator-debug/SKILL.md).
+[`blueprint-dev-instance`](../blueprint-dev-instance/SKILL.md).
 
 **HACS validation has no local script.** The `hacs` job in `.github/workflows/validate.yml` runs the
 [HACS action](https://github.com/hacs/action) in CI only. It skips itself with a notice on a private repository,
 which the action cannot read, and adds `ignore: brands` with a warning while `brand/icon.png` is missing — so a green
 job proves less than it looks. What it checks, and why `ignore` is never the fix:
-[`ha-marketplace`](../ha-marketplace/SKILL.md).
+`haci-marketplace`.
 
 ### architecture-check vs. tests/
 
@@ -121,8 +123,8 @@ file and asking a human to click through the UI.
 
 Authentication is automatic: `script/develop` runs `script/setup/seed-auth`, which mints a long-lived access token
 offline into `config/.storage/dev_access_token`. `script/ha` reads that file itself, so **the token never appears in a
-command line or in output**. On a fresh environment the instance has to be onboarded in the browser once; the token
-then appears on the next `script/develop`. Every command with its options: [`references/ha-cli.md`](references/ha-cli.md).
+command line or in output**. On a config directory with no user yet it first creates the owner `dev`, password in
+`config/.storage/dev_password`, so the token is there on the first `script/develop`. Every command with its options: [`references/ha-cli.md`](references/ha-cli.md).
 
 ### When a check keeps failing
 
@@ -156,7 +158,7 @@ Keep both pins identical. Dependabot can update `requirements.txt`, so check the
 Before adding a dependency at all, decide whether you want it: the criteria are in `AGENTS.md` § Custom Integration
 Flexibility, and the choice belongs in a decision record ([`blueprint-decisions`](../blueprint-decisions/SKILL.md)).
 For a serial port that means `serialx`, not `pyserial-asyncio` — the replacement table is in
-[`ha-modern-apis`](../ha-modern-apis/references/deprecations.md).
+`haci-modern-apis` (`deprecations.md`).
 
 Every package you add ships to every user, so check it like Core does
 ([`dependency-transparency`](https://contributors.home-assistant.io/core/quality-scale/dependency-transparency/)),
@@ -177,19 +179,19 @@ applies — puts that venv ahead of mise's own Python. A new tool goes there wit
 list, which no cloud session or CI job sees. In an integration made from the blueprint, its own tools go into
 `.config/mise/conf.d/project.toml` instead: template sync overwrites `mise.toml` and never touches that file, and mise
 loads it everywhere `mise.toml` is loaded. A tool in both keeps the blueprint's version. A terminal tool only a person in the dev container uses goes into
-`mise.devcontainer.toml` instead. Set `MISE_ENV=devcontainer` inside the devcontainer to opt in. apt keeps the system
+`mise.devcontainer.toml` instead, Set `MISE_ENV=devcontainer` inside the devcontainer to opt in. apt keeps the system
 libraries Home Assistant's wheels build against and the few tools mise has no prebuilt binary for. Python follows Home Assistant: `script/ha-version-sync` fails when the
 pin no longer satisfies Home Assistant's `requires-python`. Node is not pinned there; every environment brings one.
 
 Two bots share the updates without overlapping — a dependency raised by both would arrive twice:
 
-| What                                                                | Raised by                             | Pull request                                                                                                 |
-| ------------------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| GitHub Actions, npm, dev container features, `requirements_dev.txt` | Dependabot (`.github/dependabot.yml`) | weekly, minor/patch grouped per ecosystem                                                                    |
-| `mise.toml`, the mise version in workflows                          | Renovate (`.github/renovate.json`)    | weekly, one `tooling` group                                                                                  |
-| `manifest.json` + `requirements.txt`                                | Maintainer                            | Coordinate runtime dependency pins                                                                           |
-| `pytest-homeassistant`                                              | Maintainer                            | Keep the test pin aligned with the supported `hacs.json` release train                                       |
-| the agent plugin tag in the three agent settings files              | Renovate                              | one `agent plugins` pull request for all three; `script/setup/agent-plugins --check` fails on a partial bump |
+| What                                                                | Raised by                             | Pull request                                                                                                |
+| ------------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| GitHub Actions, npm, dev container features, `requirements_dev.txt` | Dependabot (`.github/dependabot.yml`) | weekly, minor/patch grouped per ecosystem                                                                   |
+| `mise.toml`, the mise version in workflows                          | Renovate (`.github/renovate.json`)    | weekly, one `tooling` group                                                                                 |
+| `manifest.json` + `requirements.txt`                                | Maintainer                            | Coordinate runtime dependency pins                                                                          |
+| `pytest-homeassistant`                                              | Maintainer                            | Keep the test pin aligned with the supported `hacs.json` release train                                      |
+| the agent plugin tag in the four agent settings files               | Renovate                              | one `agent plugins` pull request for all four; `script/setup/agent-plugins --check` fails on a partial bump |
 
 Renovate needs its GitHub App installed on the repository and does nothing without it: no error, no pull request.
 Dependabot has no mise ecosystem, so without the App the mise tool pins move by hand.
@@ -203,6 +205,27 @@ what proves `script/release-notes --apply` still writes a body release-please ca
 this section is `docs/development/DEPENDENCY_UPDATES.md`.
 
 Switching dependency ownership requires maintainer approval and coordinated changes to both bot configurations.
+
+## Bumping the Home Assistant version
+
+```bash
+script/ha-version-sync        # keeps hacs.json, .devcontainer/.env, mise's Python and the pytest plugin aligned
+```
+
+Then rebuild the container (or re-run `script/setup/bootstrap`), and:
+
+```bash
+script/hassfest && script/test
+rg -n "Detected that custom integration|The deprecated|DeprecationWarning|will be removed" config/home-assistant.log
+```
+
+When `script/test` reports that the manifest schema's categories differ from the installed Home Assistant, run
+`python3 script/.lib/manifest_categories.py` in the project virtualenv to copy them over. Fixing what the new version
+deprecates: `haci-modern-apis`.
+
+Raising the minimum version is a separate decision:
+`haci-marketplace` for where it lives, `haci-breaking-changes`
+for why it is not breaking and how to announce it.
 
 ## Extending the scripts with hooks
 
@@ -247,8 +270,6 @@ therefore set in a hook — `script/hooks/develop.pre.sh` for anything `script/d
 
 ## Template sync
 
-The agent pre-push hook checks the clean branch with the project's lint and type checks in the devcontainer.
-
 A weekly workflow opens a pull request with upstream blueprint changes. It uses `-X theirs`, so **the template version
 wins** on any file both sides changed — the PR is always mergeable, and the diff shows your version being replaced.
 Review before merging.
@@ -262,8 +283,8 @@ Review before merging.
   `script/template-sync-guard` restores it on the sync branch and comments what it kept. That step lives in
   `template-sync.yml`, which the sync never updates, so a repository created before it existed copies the step over
   by hand. A sync PR that lowers a version anyway was produced without the step.
-- Review and remove blueprint-only files from the sync branch. Keep project-owned files such as
-  `.github/FUNDING.yml` and retain their `.templatesyncignore` entries.
+- Blueprint-only files the sync brings are removed on the sync branch by `script/prune-blueprint --apply`, in the last
+  step of `template-sync.yml`, and listed in `.templatesyncignore` — the same copy-by-hand caveat applies.
 - Changes the sync cannot deliver — to excluded files such as `AGENTS.md`, or steps a repository has to take itself —
   are carried over with [`blueprint-update`](../blueprint-update/SKILL.md) and `script/blueprint-update`.
 

@@ -1,5 +1,6 @@
 """Tests for script/.lib/agent_plugins.py, which installs the pinned agent plugins and checks the settings agree."""
 
+import ast
 import importlib.util
 import json
 from pathlib import Path
@@ -37,15 +38,19 @@ enabled = true
 [plugins."review@{MARKET}"]
 enabled = true
 """
+RAW = "https://raw.githubusercontent.com/someone/example-skills"
+OPENCODE = {"skills": [f"{RAW}/v1.2.0/plugins/plan/skills/", f"{RAW}/v1.2.0/plugins/review/skills/"]}
 
 
-def _write(root: Path, claude: dict, copilot: dict, codex: str) -> None:
+def _write(root: Path, claude: dict, copilot: dict, codex: str, opencode: dict | None = None) -> None:
     (root / ".claude").mkdir()
     (root / ".claude/settings.json").write_text(json.dumps(claude), encoding="utf-8")
     (root / ".github/copilot").mkdir(parents=True)
     (root / ".github/copilot/settings.json").write_text(json.dumps(copilot), encoding="utf-8")
     (root / ".codex").mkdir()
     (root / ".codex/config.toml").write_text(codex, encoding="utf-8")
+    if opencode is not None:
+        (root / "opencode.json").write_text(json.dumps(opencode), encoding="utf-8")
 
 
 def _check(root: Path) -> subprocess.CompletedProcess[str]:
@@ -82,6 +87,47 @@ def test_check_fails_on_a_ref_or_marketplace_that_differs(tmp_path: Path, copilo
     result = _check(tmp_path)
     assert result.returncode == 1
     assert MARKET in result.stderr
+
+
+@pytest.mark.unit
+def test_opencode_catalogs_are_read_as_pins_and_local_paths_ignored() -> None:
+    """Each raw catalog URL counts toward the pin of its repository; a local skills folder pins nothing."""
+    config = {"skills": [*OPENCODE["skills"], ".agents/skills", "https://example.com/skills/"]}
+    expected = agent_plugins.pins_from_settings(SETTINGS)
+    assert agent_plugins.opencode_pins(config, expected) == expected
+
+
+@pytest.mark.unit
+def test_check_passes_when_opencode_agrees_too(tmp_path: Path) -> None:
+    """opencode.json with one catalog per enabled plugin at the same tag is the fourth matching source."""
+    _write(tmp_path, SETTINGS, SETTINGS, CODEX, OPENCODE)
+    result = _check(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert "opencode.json" in result.stdout
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("skills", "message"),
+    [
+        ([url.replace("v1.2.0", "v1.1.0") for url in OPENCODE["skills"]], "differs"),
+        ([OPENCODE["skills"][0], OPENCODE["skills"][1].replace("v1.2.0", "v1.1.0")], "more than one ref"),
+        (OPENCODE["skills"][:1], "differs"),
+        (None, "is missing"),
+        (
+            [*OPENCODE["skills"], "https://raw.githubusercontent.com/someone/other/v1.0.0/plugins/x/skills/"],
+            "not pinned in .claude/settings.json",
+        ),
+    ],
+    ids=["wrong-ref", "two-refs", "missing-plugin", "no-skills", "unpinned-repo"],
+)
+def test_check_fails_when_opencode_differs(tmp_path: Path, skills: list[str] | None, message: str) -> None:
+    """A catalog at another tag, a plugin without its catalog, or a catalog nobody pins is reported."""
+    _write(tmp_path, SETTINGS, SETTINGS, CODEX, {} if skills is None else {"skills": skills})
+    result = _check(tmp_path)
+    assert result.returncode == 1
+    assert "opencode.json" in result.stderr
+    assert message in result.stderr
 
 
 @pytest.mark.unit
@@ -148,7 +194,7 @@ def test_claude_updates_installed_plugins_only_when_the_ref_moved() -> None:
 
 @pytest.mark.unit
 def test_this_repository_agrees_with_itself() -> None:
-    """The three settings files of this repository pin the same marketplace, tag and plugins."""
+    """The settings files of this repository, opencode.json among them when present, pin the same plugins."""
     result = _check(ROOT)
     assert result.returncode == 0, result.stderr
 
@@ -169,7 +215,8 @@ def test_renovate_finds_the_pin_in_every_settings_file() -> None:
         json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
     )
     expected = {pin.repo: pin.ref for pin in pins}
-    for name in (".claude/settings.json", ".github/copilot/settings.json", ".codex/config.toml"):
+    names = [".claude/settings.json", ".github/copilot/settings.json", ".codex/config.toml", "opencode.json"]
+    for name in (name for name in names if (ROOT / name).is_file()):
         text = (ROOT / name).read_text(encoding="utf-8")
         found = {
             dep: occurrences[0][0]
@@ -178,3 +225,128 @@ def test_renovate_finds_the_pin_in_every_settings_file() -> None:
             for dep, occurrences in version_guard.pins(text, reader).items()
         }
         assert found == expected, name
+
+
+UNTRUSTED = f"Error: marketplace `{MARKET}` is not configured as a Git marketplace"
+
+
+def _install(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fail: dict[str, str],
+    opencode: dict | None = None,
+) -> str:
+    """Run ``install`` with fake agent CLIs; a call whose first four words are a key of ``fail`` fails with its value."""
+    _write(tmp_path, SETTINGS, SETTINGS, CODEX, opencode)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(agent_plugins.shutil, "which", lambda name: f"/bin/{name}")
+
+    def fake_run(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        if command[:3] == ["claude", "plugin", "list"]:
+            return subprocess.CompletedProcess(command, 0, "[]", "")
+        error = fail.get(" ".join(command[:4]))
+        return subprocess.CompletedProcess(command, 1 if error else 0, "", error or "")
+
+    monkeypatch.setattr(agent_plugins.subprocess, "run", fake_run)
+    agent_plugins.install(agent_plugins.pins_from_settings(SETTINGS))
+    return capsys.readouterr().out
+
+
+@pytest.mark.unit
+def test_install_reports_success_only_when_every_step_succeeded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With every CLI call succeeding, both agents get their success line."""
+    out = _install(tmp_path, monkeypatch, capsys, {})
+    assert "✓ Claude Code" in out
+    assert "✓ Codex" in out
+    assert "· OpenCode" not in out
+
+
+@pytest.mark.unit
+def test_install_says_opencode_fetches_its_own_catalogs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """OpenCode needs no install step, so the run only says where it reads the catalogs from."""
+    out = _install(tmp_path, monkeypatch, capsys, {}, OPENCODE)
+    assert "· OpenCode: fetches the catalogs in opencode.json itself when it starts" in out
+
+
+@pytest.mark.unit
+def test_codex_in_an_untrusted_project_is_not_reported_as_refreshed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Codex ignores .codex/config.toml until the project is trusted, so the upgrade fails and says how to finish."""
+    out = _install(tmp_path, monkeypatch, capsys, {"codex plugin marketplace upgrade": UNTRUSTED})
+    assert "✓ Codex" not in out
+    assert "⚠ Codex" in out
+    assert "trusted" in out
+    assert "script/setup/agent-plugins" in out
+
+
+@pytest.mark.unit
+def test_codex_failure_for_another_reason_shows_the_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A network failure is not mistaken for an untrusted project."""
+    out = _install(tmp_path, monkeypatch, capsys, {"codex plugin marketplace upgrade": "fatal: unable to access"})
+    assert "✓ Codex" not in out
+    assert "fatal: unable to access" in out
+
+
+@pytest.mark.unit
+def test_failed_claude_install_is_not_reported_as_done(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed marketplace add or plugin install withholds the Claude Code success line."""
+    out = _install(tmp_path, monkeypatch, capsys, {"claude plugin install plan@example-skills": "network down"})
+    assert "✓ Claude Code" not in out
+    assert "⚠ Claude Code" in out
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("name", ["agent_plugins.py", "claude_project_settings.py", "sync_carry_over.py"])
+def test_setup_modules_parse_on_an_older_python(name: str) -> None:
+    """A cloud environment's setup script runs these with the system python3, before mise installs Python 3.14."""
+    source = (MODULE.parent / name).read_text(encoding="utf-8")
+    ast.parse(source, filename=name, feature_version=(3, 11))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("local", "moved"),
+    [
+        pytest.param({}, [], id="never-installed"),
+        pytest.param(
+            {"extraKnownMarketplaces": {MARKET: {"source": {"source": "github", "ref": "v1.2.0"}}}}, [], id="current"
+        ),
+        pytest.param(
+            {"extraKnownMarketplaces": {MARKET: {"source": {"source": "github", "ref": "v1.1.0"}}}},
+            [MARKET],
+            id="behind",
+        ),
+        pytest.param(
+            {"extraKnownMarketplaces": {MARKET: {"source": {"source": "directory", "path": "../skills"}}}},
+            [],
+            id="local-checkout",
+        ),
+        pytest.param({"extraKnownMarketplaces": {MARKET: {"source": {"source": "github"}}}}, [], id="no-ref"),
+    ],
+)
+def test_a_local_pin_left_behind_by_a_bump_is_reported(local: dict, moved: list[str]) -> None:
+    """The local settings win over the project's, so a checkout bootstrapped before a bump keeps the old release."""
+    pins = agent_plugins.pins_from_settings(SETTINGS)
+    assert agent_plugins.moved_marketplaces(pins, local) == moved
+
+
+@pytest.mark.unit
+def test_strict_fails_unless_claude_code_got_every_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cloud hook needs the outcome as an exit code; everywhere else a failed install stays a warning."""
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setattr(agent_plugins.shutil, "which", lambda _name: None)
+    assert agent_plugins.install(agent_plugins.pins_from_settings(SETTINGS)) is False
+
+    monkeypatch.setattr(agent_plugins, "install", lambda _pins: False)
+    assert agent_plugins.main(["--strict"]) == agent_plugins.EXIT_CLAUDE_NOT_INSTALLED
+    assert agent_plugins.main([]) == 0

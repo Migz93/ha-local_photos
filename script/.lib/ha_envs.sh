@@ -102,65 +102,77 @@ PY
 ha_envs_install() {
     local dir="$1" version="$2" base="https://raw.githubusercontent.com/home-assistant/core/$2"
     local tmp pinned status=0
-    tmp=$(mktemp -d) || return
+    tmp=$(mktemp -d) || return 1
     pinned=$(ha_test_pin_version)
+    # Callers test this function, which switches set -e off inside it: every step has to fail on its own.
     (
-        # The caller checks the subshell status, which disables Bash errexit here.
         set -uo pipefail
-        _use_venv "$dir" || exit
+        _use_venv "$dir" || exit 1
         log_header "Installing development dependencies into Home Assistant $version"
-        uv pip install --requirement requirements_dev.txt || exit
+        uv pip install --requirement requirements_dev.txt || exit 1
 
         log_header "Installing test dependencies"
         # requirements_test.txt pins the plugin release of the minimum version; another version needs its own.
         if [[ -n $pinned && $pinned != "$version" ]]; then
-            printf 'pytest-homeassistant==%s\n' "$version" >"$tmp/override.txt" || exit
+            printf 'pytest-homeassistant==%s\n' "$version" >"$tmp/override.txt" || exit 1
             if ! uv pip install --requirement requirements_test.txt --override "$tmp/override.txt"; then
+                # Older Home Assistant under newer fixtures does not run: their dependencies and typing assume the
+                # newer release, and the suite stops on import before a single test.
+                if [[ $(ha_release_train "$pinned") != "$(ha_release_train "$version")" ]] &&
+                    ha_version_newer "$pinned" "$version"; then
+                    log_error "pytest-homeassistant $version did not install, and the $pinned fixtures in requirements_test.txt do not run on Home Assistant $version"
+                    log_info "If the output above shows a network or resolver error, fix that and run this again. Otherwise:"
+                    log_info "Either raise homeassistant in hacs.json to $(ha_release_train "$pinned").0,"
+                    log_info "or keep requirements_test.txt out of template sync and pin the release of your minimum there:"
+                    log_info "docs/development/CUSTOMIZATION.md, \"Staying on an older Home Assistant version\""
+                    exit 1
+                fi
                 log_warning "No pytest-homeassistant $version — the tests run the $pinned fixtures against it"
-                uv pip install --requirement requirements_test.txt || exit
+                uv pip install --requirement requirements_test.txt || exit 1
             fi
         else
-            uv pip install --requirement requirements_test.txt || exit
+            uv pip install --requirement requirements_test.txt || exit 1
         fi
 
         if grep -qE '^[[:space:]]*[^[:space:]#]' requirements.txt 2>/dev/null; then
             log_header "Installing runtime dependencies"
-            uv pip install --requirement requirements.txt || exit
+            uv pip install --requirement requirements.txt || exit 1
         fi
         if [[ -f requirements.local.txt ]]; then
             log_header "Installing local extra dependencies (requirements.local.txt)"
-            uv pip install --requirement requirements.local.txt || exit
+            uv pip install --requirement requirements.local.txt || exit 1
         fi
 
         log_header "Installing Home Assistant $version runtime dependencies"
-        mkdir -p "$tmp/homeassistant" || exit
-        _download "$base/homeassistant/package_constraints.txt" "$tmp/homeassistant/package_constraints.txt" || exit
-        _download "$base/requirements.txt" "$tmp/requirements.txt" || exit
-        _download "$base/requirements_all.txt" "$tmp/requirements_all.txt" || exit
-        uv pip install --requirement "$tmp/requirements_all.txt" || exit
+        mkdir -p "$tmp/homeassistant" || exit 1
+        _download "$base/homeassistant/package_constraints.txt" "$tmp/homeassistant/package_constraints.txt" || exit 1
+        _download "$base/requirements.txt" "$tmp/requirements.txt" || exit 1
+        _download "$base/requirements_all.txt" "$tmp/requirements_all.txt" || exit 1
+        uv pip install --requirement "$tmp/requirements_all.txt" || exit 1
 
         log_header "Installing Home Assistant $version test dependencies"
-        _download "$base/requirements_test_pre_commit.txt" "$tmp/requirements_test_pre_commit.txt" || exit
-        _download "$base/requirements_test.txt" "$tmp/requirements_test.txt" || exit
-        uv pip install --requirement "$tmp/requirements_test.txt" || exit
+        _download "$base/requirements_test_pre_commit.txt" "$tmp/requirements_test_pre_commit.txt" || exit 1
+        _download "$base/requirements_test.txt" "$tmp/requirements_test.txt" || exit 1
+        uv pip install --requirement "$tmp/requirements_test.txt" || exit 1
 
         log_header "Installing Home Assistant $version core"
-        uv pip install "homeassistant==$version" || exit
+        uv pip install "homeassistant==$version"
     ) || status=$?
     rm -rf "$tmp"
     return "$status"
 }
 
-# ha_envs_build VERSION RUNNING_VERSION — create versions/VERSION if needed and update its packages. A venv that never
+# ha_envs_build VERSION — create versions/VERSION if needed and update its packages. A venv that never
 # completed is rebuilt from scratch; a complete one that fails to update is kept as it was.
 ha_envs_build() {
-    local version="$1" running_version="$2" dir inputs
+    local version="$1" dir inputs running_version
     dir="$(ha_venv_preferred_path)/versions/$1"
     inputs="$(ha_envs_inputs "$version")"
     if [[ -f $dir/.ha-version && -f $dir/.ha-inputs && $(<"$dir/.ha-inputs") == "$inputs" ]]; then
         log_info "Home Assistant $version is up to date"
         return 0
     fi
+    running_version=$(ha_envs_version_of "$(ha_running_slot)")
     if [[ $version == "$running_version" ]]; then
         log_warning "Home Assistant $version is in use — stop it before updating the shared environment"
         return 2
@@ -187,18 +199,16 @@ ha_envs_build() {
 # ha_envs_refresh SLOT — resolve the slot, build its version, and point the slot at it only once the build succeeded.
 # The environment a running Home Assistant uses is left as it is, with status 2.
 ha_envs_refresh() {
-    local slot="$1" version="" root running_slot running_version
+    local slot="$1" version="" root running_slot
     running_slot=$(ha_running_slot)
     if [[ $slot == "$running_slot" && -n $(ha_envs_version_of "$slot") ]]; then
         log_warning "$slot: left as it is while Home Assistant runs on it — stop it first, then run this again"
         return 2
     fi
     ha_envs_resolve "$slot" version || return 1
-    running_version=$(ha_envs_version_of "$running_slot")
-    ha_envs_build "$version" "$running_version" || return $?
+    ha_envs_build "$version" || return $?
     root="$(ha_venv_preferred_path)"
-    mkdir -p "$root/slots"
-    ln -sfn "../versions/$version" "$root/slots/$slot"
+    mkdir -p "$root/slots" && ln -sfn "../versions/$version" "$root/slots/$slot" || return 1
     touch "$root/slots/.$slot.refreshed"
     log_success "$slot: Home Assistant $version"
 }

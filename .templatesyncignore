@@ -34,6 +34,16 @@ requirements.txt
 # Your integration's own tools; mise.toml holds the blueprint's and does get synced.
 .config/mise/conf.d/project.toml
 
+# ── Claude Code allow rules ──────────────────────────────────
+# Your project's own allow rules; bootstrap adds them to the gitignored
+# .claude/settings.local.json. .claude/settings.json does get synced.
+.claude/settings.project.json
+
+# ── Markdown ignores ─────────────────────────────────────────
+# Markdown your project keeps away from Prettier and markdownlint; .prettierignore and
+# .markdownlint-cli2.jsonc hold the blueprint's and do get synced.
+.markdownignore
+
 # ── VS Code workspace settings ───────────────────────────────
 # Where you add your own debug configurations and tasks.
 .vscode/launch.json
@@ -51,11 +61,16 @@ docs/development/DECISIONS.md
 docs/development/decisions/
 
 # ── Blueprint-specific files ─────────────────────────────────
-# Only meaningful in the blueprint; these entries stop the sync from reinstating them.
+# Only meaningful in the blueprint; initialization deletes them (see PRUNE_PATHS in
+# script/prune-blueprint) and these entries stop the sync from reinstating them.
 initialize.sh
 script/tests/test_initialize.py
+script/import-overlay
+script/tests/test_import_overlay.py
 docs/blueprint/
 .agents/skills/blueprint-skill-maintenance/
+script/blueprint-workspace
+ha-blueprint.code-workspace
 
 # ── AI agent instruction files ───────────────────────────────
 # Project-identity files are customized during initialization and must not be
@@ -76,8 +91,8 @@ CLAUDE.md
 # To take ownership of a blueprint skill (your edits win, and you keep it
 # current yourself), or to switch one off, uncomment and adjust:
 #
-# .agents/skills/ha-testing/
-# .agents/skills/ha-release/
+# .agents/skills/blueprint-tooling/
+# .agents/skills/blueprint-scaffold/
 #
 # See .agents/skills/README.md → "Customizing in your own repository".
 
@@ -91,7 +106,6 @@ AI_POLICY.md
 # Ownership, funding, and other per-project settings
 .github/CODEOWNERS
 .github/FUNDING.yml
-.github/release-notes/
 
 # ── Script and DevContainer hooks ────────────────────────────
 # Your custom pre/post hooks live here — never overwritten by template sync
@@ -107,9 +121,10 @@ script/hooks/
 .devcontainer/.env
 
 # ── Release management ───────────────────────────────────────
-# Release Please configuration is project-specific
+# Release Please configuration and the release notes' own header and footer are project-specific
 release-please-config.json
 .release-please-manifest.json
+.github/release-notes/
 
 # ── Local Home Assistant development config ──────────────────
 # Your local HA instance config (credentials, test devices, etc.)
@@ -159,8 +174,6 @@ script/tests/test_session_start.py
 script/push-gate
 script/tests/test_push_gate.py
 script/prune-blueprint
-script/import-overlay
-script/tests/test_import_overlay.py
 script/tests/test_prune_blueprint.py
 requirements_test.txt
 .devcontainer/.env.local.example

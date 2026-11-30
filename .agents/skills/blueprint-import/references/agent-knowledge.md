@@ -16,8 +16,11 @@ context in every session and contradicts the shipped rules; dropped whole, it lo
 `.codex/`, `.opencode/` and an older `.agents/`. Look beyond the list too: a developer documentation site or a
 `docs/` section written for agents, and long comment blocks addressed to them.
 
-`.claude/settings.json` and its relatives hold permissions and hooks, not knowledge: compare them with the blueprint's
-and carry over a project-specific permission. `settings.local.json` is personal and never committed.
+`.claude/settings.json` and its relatives hold permissions and hooks, not knowledge: compare them with the blueprint's.
+A project-specific allow rule goes into `.claude/settings.project.json`, which template sync leaves alone and bootstrap
+merges into `settings.local.json`; agents may not edit either file, so write the rules as a patch in
+`.agents/scratch/` for the developer to apply. Anything other than an allow rule needs the developer's decision.
+`settings.local.json` is personal and never committed.
 
 ## Sort each rule into one bucket
 
