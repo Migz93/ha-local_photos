@@ -144,6 +144,10 @@ docs/
 # add PAT secrets, or adjust PR settings as you see fit.
 .github/workflows/template-sync.yml
 
+# Repository-owned toolchain issue lifecycle.
+.github/workflows/toolchain-update-check.yml
+script/.lib/toolchain_notice.py
+
 # ── Lockfiles ────────────────────────────────────────────────
 # Manage your own lockfile to avoid noisy, conflict-prone PRs.
 # Run `uv lock` manually after updating requirements*.txt.
