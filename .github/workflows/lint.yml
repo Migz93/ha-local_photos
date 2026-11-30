@@ -54,7 +54,10 @@ jobs:
             exit 0
           fi
           head=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" --jq .head.sha)
-          git fetch --quiet origin "pull/${pr}/head"
+          if ! git fetch --quiet origin "pull/${pr}/head"; then
+            echo "Could not inspect the merged PR ref - running all checks"
+            exit 0
+          fi
           passed=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${head}/check-runs?check_name=Lint%20and%20test" \
             --jq '[.check_runs[] | select(.conclusion == "success")] | length')
           if [[ "$(git rev-parse "${SHA}^{tree}")" == "$(git rev-parse "FETCH_HEAD^{tree}")" && "${passed}" -gt 0 ]]; then
@@ -90,7 +93,7 @@ jobs:
         uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
         with:
           # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
-          version: "2026.11.12"
+          version: "2026.11.15"
 
       # A step rather than a job of its own: the scan takes seconds, and every job is billed in whole minutes.
       - name: Scan for secrets

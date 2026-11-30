@@ -68,7 +68,7 @@ jobs:
         uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
         with:
           # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
-          version: "2026.11.12"
+          version: "2026.11.15"
           cache: false
           install: false
 
@@ -100,8 +100,7 @@ jobs:
             {
               echo "These pins have newer releases. Renovate is not active on this repository, so they are raised"
               echo "by hand: update \`mise.toml\` or \`mise.devcontainer.toml\`, and for \`mise\` itself also"
-              echo "the \`version:\` input of \`jdx/mise-action\` in the workflows and the mise feature in"
-              echo "\`.devcontainer/devcontainer.json\`."
+              echo "the \`version:\` input of \`jdx/mise-action\` in the workflows."
               echo "Python follows Home Assistant — raise it only within what \`script/ha-version-sync\` accepts."
               echo ""
               echo "| Tool | Pinned | Latest |"

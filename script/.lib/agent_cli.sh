@@ -211,7 +211,8 @@ _agent_run() {
             set -- --restricted --strict-mcp-config --setting-sources user --permission-mode dontAsk \
                 --tools "Read,Grep,Glob" "$@" --allowedTools Read Grep Glob
         else
-            set -- --tools "" "$@"
+            set -- --safe-mode --restricted --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
+                --permission-mode dontAsk --tools "" "$@"
         fi
         (cd "$dir" && "$AGENT_BIN" --print "$@") <"$prompt_file" || status=$?
         ;;

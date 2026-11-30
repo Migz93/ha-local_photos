@@ -71,7 +71,6 @@ script/hassfest          # official HA validation (first run downloads ~27 MB)
 script/test              # integration tests plus synchronized tooling tests
 script/skills-check      # validate .agents/skills/ and agent protected paths (also part of lint / lint-check)
 script/architecture-check # conservative architecture guardrails (also part of lint / lint-check) — see below
-script/push-gate         # git's pre-push hook: clean HEAD only, then lint-check + type-check in parallel
 script/version           # read the canonical version from manifest.json
 script/second-review     # a review by another agent CLI than this session's — see haci-change-review (--brief: its reviewer brief)
 script/build             # build the integration as it ships (--zip, --in-place); hook: build.post.sh
@@ -147,15 +146,13 @@ Assistant design constraint, not a repository quirk.
    same imports.
 3. `script/setup/bootstrap` (or a container rebuild) to install it.
 
-Pin versions in both, and keep them identical. Renovate raises the two files in one pull request; Dependabot skips
-`requirements.txt` on purpose, because it cannot see `manifest.json` and would split the pair. The commit type for such
-an update is `build`, which puts it into the changelog; Renovate uses it already.
+Keep both pins identical. Dependabot can update `requirements.txt`, so check the matching `manifest.json` pin before merging a runtime dependency update. The maintainer owns the manifest and the Home Assistant test baseline.
 
 | File                     | Template sync  | Contents                                         |
 | ------------------------ | -------------- | ------------------------------------------------ |
 | `requirements.txt`       | ❌ excluded    | your integration's runtime dependencies          |
 | `requirements_dev.txt`   | ✅ synced      | shared development tooling — do not add app deps |
-| `requirements_test.txt`  | ✅ synced      | shared test dependencies                         |
+| `requirements_test.txt`  | ❌ excluded    | project test baseline aligned with `hacs.json`   |
 | `requirements.local.txt` | — (gitignored) | your personal extras (`ipdb`, profilers, …)      |
 
 Before adding a dependency at all, decide whether you want it: the criteria are in `AGENTS.md` § Custom Integration
@@ -182,23 +179,23 @@ applies — puts that venv ahead of mise's own Python. A new tool goes there wit
 list, which no cloud session or CI job sees. In an integration made from the blueprint, its own tools go into
 `.config/mise/conf.d/project.toml` instead: template sync overwrites `mise.toml` and never touches that file, and mise
 loads it everywhere `mise.toml` is loaded. A tool in both keeps the blueprint's version. A terminal tool only a person in the dev container uses goes into
-`mise.devcontainer.toml` instead, which mise loads there through `MISE_ENV=devcontainer`. apt keeps the system
+`mise.devcontainer.toml` instead, Set `MISE_ENV=devcontainer` inside the devcontainer to opt in. apt keeps the system
 libraries Home Assistant's wheels build against and the few tools mise has no prebuilt binary for. Python follows Home Assistant: `script/ha-version-sync` fails when the
 pin no longer satisfies Home Assistant's `requires-python`. Node is not pinned there; every environment brings one.
 
 Two bots share the updates without overlapping — a dependency raised by both would arrive twice:
 
-| What                                                                | Raised by                             | Pull request                                                                                                                                                                     |
-| ------------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GitHub Actions, npm, dev container features, `requirements_dev.txt` | Dependabot (`.github/dependabot.yml`) | weekly, minor/patch grouped per ecosystem                                                                                                                                        |
-| `mise.toml`, the mise version in workflows and the dev container    | Renovate (`.github/renovate.json`)    | weekly, one `tooling` group                                                                                                                                                      |
-| `manifest.json` + `requirements.txt`                                | Renovate                              | one per package, a major waits for approval; `fix(deps)` only for a security advisory                                                                                            |
-| `pytest-homeassistant`                                              | Renovate                              | its own; a new release train fails `script/ha-version-sync` until `hacs.json` follows                                                                                            |
-| the agent plugin tag in the three agent settings files              | Renovate                              | one `agent plugins` pull request for all three; `script/setup/agent-plugins --check` fails on a partial bump, `script/skills-check` until `script/haci-vendor` ran on the branch |
+| What                                                                | Raised by                             | Pull request                                                                                                 |
+| ------------------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| GitHub Actions, npm, dev container features, `requirements_dev.txt` | Dependabot (`.github/dependabot.yml`) | weekly, minor/patch grouped per ecosystem                                                                    |
+| `mise.toml`, the mise version in workflows                          | Renovate (`.github/renovate.json`)    | weekly, one `tooling` group                                                                                  |
+| `manifest.json` + `requirements.txt`                                | Maintainer                            | Coordinate runtime dependency pins                                                                           |
+| `pytest-homeassistant`                                              | Maintainer                            | Keep the test pin aligned with the supported `hacs.json` release train                                       |
+| the agent plugin tag in the three agent settings files              | Renovate                              | one `agent plugins` pull request for all three; `script/setup/agent-plugins --check` fails on a partial bump |
 
 Renovate needs its GitHub App installed on the repository and does nothing without it: no error, no pull request.
-Dependabot has no mise ecosystem, so without the App the tool pins and the runtime requirements only move by hand;
-`toolchain-update-check.yml` then keeps one issue open listing the outdated pins, and stays quiet while Renovate is
+Dependabot has no mise ecosystem, so without the App the mise tool pins move by hand.
+`toolchain-update-check.yml` keeps one issue open listing the outdated pins, and stays quiet while Renovate is
 active.
 
 **A `googleapis/release-please-action` update needs one more step:** replace
@@ -207,9 +204,7 @@ what proves `script/release-notes --apply` still writes a body release-please ca
 `mise run renovate-dry-run` shows what Renovate would raise, without opening anything. The developer-facing version of
 this section is `docs/development/DEPENDENCY_UPDATES.md`.
 
-To drop Dependabot and let Renovate raise everything, delete `.github/dependabot.yml` and the first two package rules
-in `.github/renovate.json`; the grouping and the release-age settings for those ecosystems are already there. Keep
-Dependabot alerts on in the repository settings either way — Renovate reads them for its security pull requests.
+Switching dependency ownership requires maintainer approval and coordinated changes to both bot configurations.
 
 ## Bumping the Home Assistant version
 
