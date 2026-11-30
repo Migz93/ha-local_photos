@@ -94,6 +94,12 @@ Home Assistant instance running and already configured with the included
 
 You can also run tests using `script/test` to ensure your changes don't break existing functionality.
 
+### Docker cleanup after development
+
+Follow [Docker cleanup at task closeout](AGENTS.md#docker-cleanup-at-task-closeout) after validation and review. Record generated devcontainer images, including any `vsc-*` tags with `-features` or `-features-uid` suffixes, before removing the devcontainer. Check references again before removing the unused task images.
+
+Home Assistant runtime config and Node dependencies use tmpfs, and the Python environment and caches live in the disposable container layer. The standard setup has no persistent Docker volumes. Preserve unexpected mounts until ownership and use are verified. Keep saved host Home Assistant config and production Home Assistant outside this cleanup.
+
 ## License
 
 By contributing, you agree that your contributions will be licensed under its MIT License.
