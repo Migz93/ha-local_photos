@@ -35,7 +35,7 @@ log_header "Formatting Markdown with Prettier"
 
 log_header "Linting Markdown with markdownlint-cli2"
 "$NPM_BIN/markdownlint-cli2" --fix "*.md" "docs/**/*.md" ".github/**/*.md" ".agents/**/*.md" ".claude/commands/**/*.md" \
-    "${MARKDOWN_LINT_IGNORE[@]}"
+    ${MARKDOWN_LINT_IGNORE[@]+"${MARKDOWN_LINT_IGNORE[@]}"}
 
 run_hook "markdown" "post"
 log_success "Markdown formatting completed"

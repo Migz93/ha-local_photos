@@ -44,7 +44,7 @@ install_git_hooks() {
 
     local args=()
     $overwrite && args+=(--overwrite)
-    if ! prek install "${args[@]}"; then
+    if ! prek install ${args[@]+"${args[@]}"}; then
         log_error "prek install failed — hooks NOT installed"
         return 1
     fi
