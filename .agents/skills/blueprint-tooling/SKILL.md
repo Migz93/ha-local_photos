@@ -185,13 +185,13 @@ pin no longer satisfies Home Assistant's `requires-python`. Node is not pinned t
 
 Two bots share the updates without overlapping — a dependency raised by both would arrive twice:
 
-| What                                                                | Raised by                             | Pull request                                                                                                 |
-| ------------------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| GitHub Actions, npm, dev container features, `requirements_dev.txt` | Dependabot (`.github/dependabot.yml`) | weekly, minor/patch grouped per ecosystem                                                                    |
-| `mise.toml`, the mise version in workflows                          | Renovate (`.github/renovate.json`)    | weekly, one `tooling` group                                                                                  |
-| `manifest.json` + `requirements.txt`                                | Maintainer                            | Coordinate runtime dependency pins                                                                           |
-| `pytest-homeassistant`                                              | Maintainer                            | Keep the test pin aligned with the supported `hacs.json` release train                                       |
-| the agent plugin tag in the four agent settings files               | Renovate                              | one `agent plugins` pull request for all three; `script/setup/agent-plugins --check` fails on a partial bump |
+| What                                                                | Raised by                             | Pull request                                                                                                |
+| ------------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| GitHub Actions, npm, dev container features, `requirements_dev.txt` | Dependabot (`.github/dependabot.yml`) | weekly, minor/patch grouped per ecosystem                                                                   |
+| `mise.toml`, the mise version in workflows                          | Renovate (`.github/renovate.json`)    | weekly, one `tooling` group                                                                                 |
+| `manifest.json` + `requirements.txt`                                | Maintainer                            | Coordinate runtime dependency pins                                                                          |
+| `pytest-homeassistant`                                              | Maintainer                            | Keep the test pin aligned with the supported `hacs.json` release train                                      |
+| the agent plugin tag in the four agent settings files               | Renovate                              | one `agent plugins` pull request for all four; `script/setup/agent-plugins --check` fails on a partial bump |
 
 Renovate needs its GitHub App installed on the repository and does nothing without it: no error, no pull request.
 Dependabot has no mise ecosystem, so without the App the mise tool pins move by hand.
