@@ -399,18 +399,18 @@ def check_catalogue(skill_dirs: list[Path]) -> list[Report]:
 
 def check_project_instructions_routed() -> list[Report]:
     """
-    Verify that AGENTS.md names every instructions file the project wrote itself.
+    Verify that AGENTS.md routes project instructions and vendored Home Assistant rules.
 
     Codex and OpenCode load no instructions file on their own; the routing table in
-    AGENTS.md is the only way they find one. The shipped blueprint.* files are listed there
-    already, and script/haci-vendor writes the haci.* files, so only the project's own files are checked.
+    AGENTS.md is the only way they find one. Check the routes for project instructions and
+    the haci.* files copied by script/haci-vendor.
     """
     if not AGENTS_CATALOGUE.is_file():
         return []
     rows = [line for line in AGENTS_CATALOGUE.read_text(encoding="utf-8").splitlines() if line.startswith("|")]
     reports: list[Report] = []
     for path in sorted(INSTRUCTIONS_DIR.glob("*.instructions.md")):
-        if path.name.startswith(("blueprint.", "haci.")):
+        if path.name.startswith("blueprint."):
             continue
         report = Report(skill=str(path))
         name = path.name.removesuffix(".instructions.md")

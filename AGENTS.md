@@ -243,6 +243,23 @@ As an AI agent, **aim for Silver or Gold Quality Scale** when generating code:
 
 **GitHub Copilot users:** These instruction files are automatically provided based on file type.
 
+### Home Assistant instructions
+
+Open the instruction file for each area you change. `script/haci-vendor` refreshes these files from the pinned marketplace tag.
+
+| Instructions                                                                        | Applies to                                                    |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| [`haci.config-flow`](.agents/instructions/haci.config-flow.instructions.md)         | Config flows, discovery, reconfiguration and reauthentication |
+| [`haci.coordinator`](.agents/instructions/haci.coordinator.instructions.md)         | Data update coordinators and polling                          |
+| [`haci.diagnostics`](.agents/instructions/haci.diagnostics.instructions.md)         | Diagnostics and redaction                                     |
+| [`haci.entities`](.agents/instructions/haci.entities.instructions.md)               | Entities, device info and platform behavior                   |
+| [`haci.manifest`](.agents/instructions/haci.manifest.instructions.md)               | Manifest metadata                                             |
+| [`haci.repairs`](.agents/instructions/haci.repairs.instructions.md)                 | Repair issues and resolution flows                            |
+| [`haci.service-actions`](.agents/instructions/haci.service-actions.instructions.md) | Service action registration and implementation                |
+| [`haci.services-yaml`](.agents/instructions/haci.services-yaml.instructions.md)     | Service action descriptions and selectors                     |
+| [`haci.tests`](.agents/instructions/haci.tests.instructions.md)                     | Home Assistant tests and fixtures                             |
+| [`haci.translations`](.agents/instructions/haci.translations.instructions.md)       | Translation keys and strings                                  |
+
 ## Project-Specific Rules
 
 ### Integration Identifiers
@@ -706,7 +723,7 @@ See `.github/copilot-instructions.md` for detailed workflow guidance.
 
 ### Agent workflow plugins
 
-The pinned `ha-custom-integration-skills` marketplace provides optional interviewing, planning and change review.
+The pinned `ha-custom-integration-skills` marketplace provides build, planning, publishing, quality and review guidance.
 Run `script/setup/agent-plugins --check` to verify the shared settings agree. Use [`blueprint-decisions`](.agents/skills/blueprint-decisions/SKILL.md) for local decision records.
 The project's cross-AI and CodeRabbit review gates still apply.
 
