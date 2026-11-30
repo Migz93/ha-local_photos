@@ -75,6 +75,7 @@ Rules:
 | `script/lint`                     | `script/hooks/lint.pre.sh`                   | `script/hooks/lint.post.sh`                   |
 | `script/lint-check`               | `script/hooks/lint-check.pre.sh`             | `script/hooks/lint-check.post.sh`             |
 | `script/markdown`                 | `script/hooks/markdown.pre.sh`               | `script/hooks/markdown.post.sh`               |
+| `script/push-gate`                | `script/hooks/push-gate.pre.sh`              | `script/hooks/push-gate.post.sh`              |
 | `script/markdown-check`           | `script/hooks/markdown-check.pre.sh`         | `script/hooks/markdown-check.post.sh`         |
 | `script/python`                   | `script/hooks/python.pre.sh`                 | `script/hooks/python.post.sh`                 |
 | `script/python-check`             | `script/hooks/python-check.pre.sh`           | `script/hooks/python-check.post.sh`           |
@@ -103,7 +104,7 @@ Rules:
 | `.devcontainer/post-attach.sh`    | `.devcontainer/hooks/post-attach.pre.sh`     | `.devcontainer/hooks/post-attach.post.sh`     |
 
 A hook is the wrong place to change the release notes prompt: what the notes should know about the integration goes into
-`.github/release-notes/prompt.md` ([`ha-release`](../../ha-release/SKILL.md)).
+`.github/release-notes/prompt.md` ([`blueprint-release`](../../blueprint-release/SKILL.md)).
 
 ## The build hook
 

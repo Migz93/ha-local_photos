@@ -8,7 +8,7 @@ description: >-
   must clear, where records live, the file format, superseding, the rule a decision leaves behind, and the index script.
   SYMPTOMS — load this if you are about to: edit a record that has already landed; record a choice that made itself;
   record a breaking change made before 1.0.0; write the index by hand; or make a hard-to-reverse choice without reading
-  the project's decision log first.
+  the index first.
 ---
 
 # Record decisions
@@ -33,11 +33,12 @@ Record it when it is expensive to reverse and the reasoning would otherwise be l
 
 Do **not** record routine implementation choices, anything the code already makes obvious, a restatement of a Home
 Assistant convention, or a breaking change made before `1.0.0` — its record is the `BREAKING CHANGE:` footer
-([`ha-breaking-changes`](../ha-breaking-changes/SKILL.md)).
+(`haci-breaking-changes`).
 
 The bar is all three of: hard to reverse, a genuine trade-off rather than the one sensible option, and surprising to a
 reader who was not there — would the choice, without the record, read as an oversight someone fixes? **Most sessions
 produce no record, and that is the normal outcome.** A log padded with decisions that made themselves is one nobody
 reads when a real one is in it.
 
-Read the existing decision log named in `AGENTS.md` before proposing a new decision. Record it in that log. The reference above describes the per-file format and index for repositories that have adopted them.
+Before deciding, read the index, as `AGENTS.md` › _Documentation_ says: a new decision must not silently contradict an
+old one. The format, superseding, the rule a decision produces and the index script are in the reference above.

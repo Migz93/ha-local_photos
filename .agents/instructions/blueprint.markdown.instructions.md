@@ -13,8 +13,10 @@ paths:
 ## Linting and Validation
 
 `script/markdown` formats and reports; the configuration is `.markdownlint.json`. The three rules that differ from the
-defaults and would otherwise surprise you: **MD013 off** (no line-length limit), **MD033 off** (inline HTML allowed),
-**MD041 off** (the first line need not be an H1). MD049/MD050 enforce `_italic_` and `**bold**`.
+defaults and would otherwise surprise you: **MD013 off** (no line-length limit), **MD033 with an allowlist** (inline
+HTML only from `allowed_elements` in `.markdownlint.json` — `div`, `p`, `img`, `details`, `table` and friends; an
+element outside it fails the lint), **MD041 off** (the first line need not be an H1). MD049/MD050 enforce `_italic_`
+and `**bold**`.
 
 ## Conventions here
 
@@ -25,7 +27,8 @@ defaults and would otherwise surprise you: **MD013 off** (no line-length limit),
 ## README and the Marketplace
 
 The Marketplace shows `README.md` without what lies between `<!-- ha-marketplace:exclude-start -->` and
-`<!-- ha-marketplace:exclude-end -->`. Pair each start with an end. Keep references to excluded text inside the markers. What goes where: [`ha-marketplace`](../skills/ha-marketplace/SKILL.md#6-the-readme-is-read-in-two-places).
+`<!-- ha-marketplace:exclude-end -->`. Every start has its end (`tests/test_readme_markers.py`), and visible text never
+refers to excluded text. What goes where: `haci-marketplace`.
 
 ## Structure
 
@@ -55,7 +58,14 @@ what does not apply: supported and unsupported devices, prerequisites, configura
 functionality, triggers, conditions and actions, examples, data updates, known limitations, troubleshooting, and
 removing the integration. Most of these answer a Quality Scale `docs-*` rule — `docs-data-update`,
 `docs-known-limitations`, `docs-troubleshooting`, `docs-removal-instructions` and the rest — so a missing section is
-usually a missing rule.
+usually a missing rule. Which file meets which rule here:
+
+| Rules                                                                                                                           | Where                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `docs-high-level-description`, `docs-supported-devices`, `docs-supported-functions`, `docs-use-cases`, `docs-known-limitations` | `README.md`                                                |
+| `docs-installation-instructions`, `docs-removal-instructions`, `docs-troubleshooting`                                           | `docs/user/GETTING_STARTED.md`                             |
+| `docs-installation-parameters`, `docs-configuration-parameters`, `docs-data-update`                                             | `docs/user/CONFIGURATION.md`                               |
+| `docs-actions`, `docs-triggers`, `docs-conditions`, `docs-examples`                                                             | `docs/user/EXAMPLES.md`, or `CONFIGURATION.md` for actions |
 
 ## Instructions Files
 
@@ -96,6 +106,8 @@ visible: it verifies that `paths` equals `applyTo` split on commas, and rejects 
 - Enforce standards, not tutorials — procedures belong in an agent skill
 - Use compact examples over verbose explanations
 
-When an instruction file has a partner skill, add a `Procedure:` link directly under its heading. Keep the rule in
-its instruction file and the steps in the linked skill. Leave the line out when no partner skill applies.
-`script/skills-check` verifies that the link resolves.
+Every file with a partner skill **opens with a `Procedure:` line naming it**, directly under the `#` heading — see the
+routing table in `AGENTS.md` for the pairing. Link the skill, do not summarise what it says; a rule lives in exactly
+one of the two files. This is the recovery path: an agent that started editing without loading the skill gets this
+file injected automatically, and the pointer is its only second chance. Files with no partner skill (`—` in the
+routing table) get no line. `script/skills-check` verifies the link resolves.

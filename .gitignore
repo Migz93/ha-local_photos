@@ -7,7 +7,6 @@ config/*
 
 # Custom components (Marketplace- or HACS-installed dependencies and dev symlinks)
 custom_components/*
-!custom_components/local_photos/
 !custom_components/.gitignore
 
 # Virtual environment and shell configuration (when HOME is set to workspace)
@@ -38,6 +37,8 @@ __pycache__/
 
 # Per-person agent settings; the shared ones are .claude/settings.json
 /.claude/settings.local.json
+# Worktrees of parallel Claude Code sessions
+/.claude/worktrees/
 /.github/copilot/settings.local.json
 
 # Runtime artifact created by the template-sync workflow (never commit)
@@ -76,6 +77,3 @@ Thumbs.db
 [Dd]esktop.ini
 *~
 *.swp
-
-# Private local instructions and agent permissions
-LOCAL.md

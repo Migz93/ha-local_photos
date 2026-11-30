@@ -133,20 +133,9 @@ ha_current_slot() {
     printf '%s' "${link##*/}"
 }
 
-# The project devcontainer mounts config as tmpfs, including config for optional environments.
-ha_extra_config_root() {
-    if command -v mountpoint >/dev/null && mountpoint -q config && [[ $(stat -f -c %T config 2>/dev/null) == tmpfs ]]; then
-        printf 'config/.ha-envs'
-    else
-        printf '.local/ha-config'
-    fi
-}
-
 # Whether a local Home Assistant runs in any environment: one holds the lock on its config directory's run lock.
 ha_running() {
-    local extra_config_root
-    extra_config_root=$(ha_extra_config_root)
-    python3 - config/.ha_run.lock "$extra_config_root"/*/.ha_run.lock <<'PY'
+    python3 - config/.ha_run.lock .local/ha-config/*/.ha_run.lock <<'PY'
 import fcntl, sys
 for name in sys.argv[1:]:
     try:
@@ -187,7 +176,7 @@ ha_config_dir() {
     slot="$(ha_current_slot)"
     case "$slot" in
     "" | minimum) printf 'config' ;;
-    *) printf '%s/%s' "$(ha_extra_config_root)" "$slot" ;;
+    *) printf '.local/ha-config/%s' "$slot" ;;
     esac
 }
 
@@ -253,17 +242,40 @@ run_hook() {
 }
 
 # Print how the last run of a script that calls track_run went: running, done, failed or nothing. A run whose process
-# is gone without recording an end counts as failed.
+# is gone without recording an end counts as failed — or as nothing when it began before this machine booted.
 run_state() {
-    local state pid
+    local state
     state="$(cat ".local/$1.status" 2>/dev/null || true)"
     if [[ $state == "running" ]]; then
-        pid="$(cat ".local/$1.pid" 2>/dev/null || true)"
-        if [[ -z $pid ]] || ! kill -0 "$pid" 2>/dev/null; then
+        if ! _run_alive "$1"; then
             state="failed"
+            # A cloud session starts from a snapshot that can hold the status of a run the snapshot interrupted.
+            if _written_before_boot ".local/$1.status"; then
+                state=""
+            fi
         fi
     fi
     printf '%s' "$state"
+}
+
+# Whether the run track_run recorded still has its process. The lock track_run holds answers across PID namespaces,
+# which a cloud session's hooks may be in; without flock (macOS) or a lock file, the PID does.
+_run_alive() {
+    if command -v flock >/dev/null 2>&1 && [[ -f ".local/$1.lock" ]]; then
+        ! flock -n ".local/$1.lock" true 2>/dev/null
+        return
+    fi
+    local pid
+    pid="$(cat ".local/$1.pid" 2>/dev/null || true)"
+    [[ -n $pid ]] && kill -0 "$pid" 2>/dev/null
+}
+
+# Whether a file was last written before this machine booted; false where the boot time is unknown (macOS).
+_written_before_boot() {
+    local booted written
+    booted="$(awk '/^btime / { print $2 }' /proc/stat 2>/dev/null)" || return 1
+    written="$(stat -c %Y "$1" 2>/dev/null)" || return 1
+    [[ -n $booted && -n $written ]] && ((written < booted))
 }
 
 # Record this script's run in .local/<name>.status and .local/<name>.pid, and its outcome when it exits. With
@@ -275,6 +287,11 @@ track_run() {
     fi
     mkdir -p .local
     echo "$$" >".local/$name.pid"
+    if command -v flock >/dev/null 2>&1; then
+        # Held until this script and every process it started have exited; see _run_alive.
+        exec {_TRACK_RUN_LOCK}>".local/$name.lock"
+        flock -n "$_TRACK_RUN_LOCK" || true
+    fi
     echo "running" >".local/$name.status"
     # shellcheck disable=SC2064 # $name is fixed now, the exit status when the trap runs
     trap "_finish_run $name \$?" EXIT
