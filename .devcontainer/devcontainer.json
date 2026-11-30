@@ -138,7 +138,7 @@
           "**/config/.storage/auth": false,
           "**/config/.storage/auth_provider.*": false,
           "**/config/.storage/dev_access_token": false,
-          "**/config/.storage/dev_password": false,
+          "**/.storage/dev_password": false,
           "**/.git/**": false,
           ".agents/hooks/**": false,
           ".claude/settings.json": false,
