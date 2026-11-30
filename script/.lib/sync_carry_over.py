@@ -9,8 +9,10 @@ so this module writes the ignore lines the base branch had and the blueprint's v
 ``.markdownignore``, once: only while the base branch has no such file. Allow rules it only lists for review.
 
 Invoked by script/prune-blueprint with the base ref; not intended to be run directly. Runs on the system python3 of
-a CI runner, so it keeps to syntax older Python versions parse.
+a CI runner, using Python 3.8-compatible syntax.
 """
+
+from __future__ import annotations
 
 import json
 from pathlib import Path
