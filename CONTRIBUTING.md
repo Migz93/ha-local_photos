@@ -20,6 +20,16 @@ Pull requests are the best way to propose changes to the codebase.
 5. Test your contribution.
 6. Issue that pull request!
 
+## Pull request titles
+
+Use a [Conventional Commit title](./.agents/instructions/blueprint.commit-message.instructions.md) for your pull request. The `PR title` check validates contributor PR titles.
+
+- `ci: track toolchain updates in separate batches` for changes limited to CI or release automation.
+- `chore(deps): bump the GitHub Actions group` for development and CI dependency updates.
+- `fix: restore sensor updates after a timeout` for bugs that affect integration users.
+
+GitHub uses the pull request title as the default squash commit subject. Before merging, confirm that the subject uses the validated PR title. Release Please reads commits on `main` and can open a patch release for a `fix:` subject.
+
 ## Any contributions you make will be under the MIT Software License
 
 In short, when you submit code changes, your submissions are understood to be under the same [MIT License](http://choosealicense.com/licenses/mit/) that covers the project. Feel free to contact the maintainers if that's a concern.
