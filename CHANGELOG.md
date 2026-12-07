@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.0.1](https://github.com/Migz93/ha-local_photos/compare/v3.0.0...v3.0.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **ci:** track toolchain updates in separate batches ([#58](https://github.com/Migz93/ha-local_photos/issues/58)) ([1e53d7b](https://github.com/Migz93/ha-local_photos/commit/1e53d7be573b06ff064f2b13db414d6e43e7a04e))
+
 ## [3.0.0](https://github.com/Migz93/ha-local_photos/compare/v2.4.1...v3.0.0) (2026-11-24)
 
 
