@@ -50,7 +50,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
-      contents: write # upload the asset and publish the release if it was a draft
+      contents: write # upload the asset and publish the draft release
     steps:
       - name: Checkout the release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,10 +68,10 @@ jobs:
       # Only a project that builds needs its tools from mise.toml and .config/mise/conf.d/project.toml.
       - name: Set up mise
         if: steps.hooks.outputs.present == 'true'
-        uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
-          version: "2026.11.16"
+          version: "2026.12.3"
 
       # Build hooks may run third-party code (npm install scripts): they get no token.
       - name: Build the ZIP asset
@@ -90,7 +90,7 @@ jobs:
             echo "::notice::hacs.json does not set zip_release - no ZIP asset attached"
           fi
 
-      # ZIP projects should configure Release Please to create drafts, so the asset is attached before publishing.
+      # The release stays a draft until its asset is attached, so no install ever finds it missing.
       - name: Upload the ZIP asset, complete the notes, then publish
         env:
           GH_TOKEN: ${{ github.token }}

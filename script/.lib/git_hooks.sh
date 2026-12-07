@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # script/.lib/git_hooks.sh: Install the prek git hooks for script/setup/bootstrap
 #
@@ -44,7 +44,7 @@ install_git_hooks() {
 
     local args=()
     $overwrite && args+=(--overwrite)
-    if ! prek install ${args[@]+"${args[@]}"}; then
+    if ! prek install "${args[@]}"; then
         log_error "prek install failed — hooks NOT installed"
         return 1
     fi

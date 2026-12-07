@@ -1,7 +1,13 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Output formatting library for consistent script styling
 # Source this file in your scripts with: source "$(dirname "$0")/../.lib/output.sh"
 # shellcheck disable=SC2034  # All variables in this library are used by sourcing scripts
+
+if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))); then
+    printf 'These scripts need bash 4.4 or newer; %s is %s.\n' "$BASH" "$BASH_VERSION" >&2
+    printf 'On macOS: brew install bash, and make sure /opt/homebrew/bin comes before /bin in PATH.\n' >&2
+    exit 1
+fi
 
 readonly RED='\033[0;31m'
 readonly GREEN='\033[0;32m'
@@ -133,20 +139,9 @@ ha_current_slot() {
     printf '%s' "${link##*/}"
 }
 
-# The project devcontainer mounts config as tmpfs, including config for optional environments.
-ha_extra_config_root() {
-    if command -v mountpoint >/dev/null && mountpoint -q config && [[ $(stat -f -c %T config 2>/dev/null) == tmpfs ]]; then
-        printf 'config/.ha-envs'
-    else
-        printf '.local/ha-config'
-    fi
-}
-
 # Whether a local Home Assistant runs in any environment: one holds the lock on its config directory's run lock.
 ha_running() {
-    local extra_config_root
-    extra_config_root=$(ha_extra_config_root)
-    python3 - config/.ha_run.lock "$extra_config_root"/*/.ha_run.lock <<'PY'
+    python3 - config/.ha_run.lock .local/ha-config/*/.ha_run.lock <<'PY'
 import fcntl, sys
 for name in sys.argv[1:]:
     try:
@@ -187,7 +182,7 @@ ha_config_dir() {
     slot="$(ha_current_slot)"
     case "$slot" in
     "" | minimum) printf 'config' ;;
-    *) printf '%s/%s' "$(ha_extra_config_root)" "$slot" ;;
+    *) printf '.local/ha-config/%s' "$slot" ;;
     esac
 }
 

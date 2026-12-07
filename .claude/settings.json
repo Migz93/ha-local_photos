@@ -5,7 +5,7 @@
       "source": {
         "source": "github",
         "repo": "jpawlowski/ha-custom-integration-skills",
-        "ref": "v0.5.3"
+        "ref": "v1"
       }
     }
   },
@@ -49,12 +49,12 @@
       "Read(**/config/.storage/auth)",
       "Read(**/config/.storage/auth_provider.*)",
       "Read(**/config/.storage/dev_access_token)",
-      "Read(**/.storage/dev_password)",
+      "Read(**/config/.storage/dev_password)",
       "Edit(**/.env.local*)",
       "Edit(**/config/.storage/auth)",
       "Edit(**/config/.storage/auth_provider.*)",
       "Edit(**/config/.storage/dev_access_token)",
-      "Edit(**/.storage/dev_password)",
+      "Edit(**/config/.storage/dev_password)",
       "Edit(./.git/**)",
       "Edit(./.agents/hooks/**)",
       "Edit(./.claude/settings.json)",
@@ -97,8 +97,8 @@
           {
             "type": "command",
             "command": "bash \"$(git rev-parse --show-toplevel)/.agents/hooks/pre-push-check.sh\"",
-            "timeout": 300,
-            "statusMessage": "Running script/lint-check and script/type-check before push…"
+            "timeout": 10,
+            "statusMessage": "Checking that git's pre-push hook will vet this push…"
           },
           {
             "type": "command",

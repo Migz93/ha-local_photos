@@ -4,6 +4,70 @@ What an integration repository has to do by hand because template sync cannot do
 for the `skipped` list in `.agents/blueprint-update.json`, the date it entered the blueprint, and a check that passes
 once it is done. Run the check from the repository root.
 
+## `local-bootstrap-in-hook` — 2026-12-07
+
+**Check:** `! grep -q 'only reports a checkout that still' AGENTS.md`
+
+On a developer's own machine the session-start hook now runs `script/setup/bootstrap` in the background for a
+checkout without a venv, such as each new worktree an agent opens, instead of only telling the agent to run it. The
+sync brings the hook; `AGENTS.md` is excluded from it:
+
+1. In `AGENTS.md` › _Outside the dev container_, replace the _On someone's own machine_ bullet with the blueprint's,
+   which tells the agent to say the setup runs and to wait for `.local/bootstrap.status`; `script/blueprint-update`
+   shows its wording.
+
+## `blueprint-ha-floor` — 2026-12-06
+
+**Check:** `python3 -c 'import json, pathlib, sys, tomllib; p = pathlib.Path(".config/mise/conf.d/project.toml"); env = tomllib.loads(p.read_text(encoding="utf-8")).get("env", {}) if p.exists() else {}; sys.exit(tuple(map(int, json.load(open("hacs.json"))["homeassistant"].split(".")[:2])) < (2026, 11) and not (isinstance(env, dict) and env.get("HA_BLUEPRINT_FLOOR_ACCEPTED") == "2026.11"))'`
+
+`script/ha-version-sync` now checks `hacs.json` against the oldest Home Assistant the synced scripts and agent guidance
+support, 2026.11. What needs it: the `pytest-homeassistant` fixtures, which start at 2026.11, and the synced skills and
+instructions, which describe the 2026.11 APIs — `async_setup_entry` and its siblings returning nothing, the `native_`
+temperature names. A project already on 2026.11 or newer has nothing to do. Below it:
+
+1. Raise `homeassistant` in `hacs.json` to `2026.11.0` or newer — the `pytest-homeassistant` step below says what
+   else that takes.
+2. Or, to stay below it knowingly, set `HA_BLUEPRINT_FLOOR_ACCEPTED = "2026.11"` under `[env]` in
+   `.config/mise/conf.d/project.toml`, which template sync never touches. It names this floor only, so when the
+   blueprint raises it, the check fails again.
+
+## `project-skills-in-agents` — 2026-11-30
+
+**Check:** `! for d in .agents/skills/*/; do n=$(basename "$d"); case $n in blueprint-* | ha-*) ;; *) grep -q "skills/$n/SKILL.md" AGENTS.md || echo "$n" ;; esac; done | grep -q .`
+
+Every template sync replaces `.agents/skills/README.md`, so a row for a skill of your own that you added there is gone
+after each sync, and `script/skills-check` reports it as unlisted. In an initialised repository it now accepts a skill
+whose prefix the blueprint does not ship from `AGENTS.md` instead:
+
+1. For each skill of your own in `.agents/skills/`, add a row with a link to its `SKILL.md` to the routing table in
+   `AGENTS.md`, and remove the row from `.agents/skills/README.md` if it is still there.
+
+## `user-docs-mapping` — 2026-11-30
+
+**Check:** `grep -q 'docs-installation-instructions' AGENTS.md`
+
+`blueprint.markdown` maps the Quality Scale `docs-*` rules to `README.md` and `docs/user/`. A repository whose user
+documentation lives elsewhere — its own documentation site, an imported layout — now names its own pages instead:
+
+1. Where `docs/user/` does not hold the user documentation, add to `AGENTS.md` which of your pages meets which
+   `docs-*` rule, in the shape of the table in `.agents/instructions/blueprint.markdown.instructions.md`.
+2. Where it does, the blueprint's table applies as it is: add `user-docs-mapping` to `skipped`.
+
+## `haci-major-pin` — 2026-11-30
+
+**Check:** `test -f .github/workflows/haci-rules.yml && grep -q 'haci Rules Update' AGENTS.md && grep -q 'haci-vendor: [^ ]*@v[0-9]*\.' .agents/instructions/haci.tests.instructions.md`
+
+The agent settings now pin the haci skills to their major tag `v1`, which moves with every 1.x release; the sync brings
+the four settings files, the session-start hook and the scripts. What it cannot bring:
+
+1. Copy `.github/workflows/haci-rules.yml` from the blueprint. Workflow files reach a repository through the sync only
+   with `TEMPLATE_SYNC_TARGET_PAT`, and this one opens the pull request that keeps
+   `.agents/instructions/haci.*.instructions.md` at the release `v1` points at.
+2. In `AGENTS.md` › _Agent plugins_, change "pinned to one tag" to "pinned to the major tag `v1`", and say that the
+   rules files follow the release that tag points at through the weekly haci Rules Update pull request;
+   `script/blueprint-update` shows the blueprint's wording.
+3. Run `script/haci-vendor` and commit the rules files, whose marker then names the release.
+
 ## `template-sync-pr-outputs` — 2026-11-29
 
 **Check:** `grep -q 'steps.sync.outputs.pr_branch' .github/workflows/template-sync.yml && grep -q 'prune-blueprint --apply --base' .github/workflows/template-sync.yml && grep -q 'is_pr_cleanup: true' .github/workflows/template-sync.yml`
@@ -288,11 +352,11 @@ Environment(s)` and `Pin Home Assistant Version (custom Environment)` tasks and 
 
 ## `pytest-homeassistant` — 2026-11-21
 
-**Check:** `! grep -rq pytest_homeassistant_custom_component tests/ && script/ha-version-sync >/dev/null 2>&1`
+**Check:** `! grep -rq pytest_homeassistant_custom_component tests/ && script/ha-version-sync >/dev/null 2>&1 && python3 -c 'import json, sys; sys.exit(tuple(map(int, json.load(open("hacs.json"))["homeassistant"].split(".")[:2])) < (2026, 11))'`
 
 The sync replaces `pytest-homeassistant-custom-component` in `requirements_test.txt` with Home Assistant's own
 `pytest-homeassistant`, which starts at 2026.11. `tests/` and `hacs.json` are not synced, so until this is done
-`script/test` fails on the imports and `script/ha-version-sync` on the release train:
+`script/test` fails on the imports and `script/setup/bootstrap` finds no plugin release for your minimum:
 
 1. Raise `homeassistant` in `hacs.json` to `2026.11.0`. Users on an older Home Assistant get no further updates, so
    name the new minimum in your changelog; it is not a breaking change on its own
@@ -306,7 +370,8 @@ The sync replaces `pytest-homeassistant-custom-component` in `requirements_test.
 6. Run `script/setup/bootstrap`, which rebuilds the virtual environment for the new Home Assistant version, then
    `script/test`.
 
-To stay below 2026.11 instead, record this step as skipped and keep the old pin as
+To stay below 2026.11 instead, record this step as skipped, accept the floor as the `blueprint-ha-floor` step above
+says, and keep the old pin as
 [`CUSTOMIZATION.md`](../../../../docs/development/CUSTOMIZATION.md#staying-on-an-older-home-assistant-version)
 describes — including the 2026.11 APIs from the synced skills that such a repository must not adopt.
 

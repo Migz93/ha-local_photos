@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # script/seed-http-config: Seed the HTTP integration's UI-managed config store
 #
@@ -27,18 +27,10 @@ cd "$SCRIPT_DIR/.."
 
 # shellcheck source=script/.lib/output.sh
 source "$SCRIPT_DIR/.lib/output.sh"
-# shellcheck source=script/.lib/ha_envs.sh
-source "$SCRIPT_DIR/.lib/ha_envs.sh"
 
 run_hook "setup/seed-http-config" "pre"
 
 activate_venv
-
-# Link shared configuration for new and reset slots before ensure_config can write defaults.
-if [[ $HA_CONFIG_DIR != config && ! -f $HA_CONFIG_DIR/.HA_VERSION ]]; then
-    version=$(python3 -c 'from homeassistant.const import __version__; print(__version__)')
-    ha_envs_prepare_config "$HA_CONFIG_DIR" "$version"
-fi
 
 if [[ -f $HA_CONFIG_DIR/.storage/http ]]; then
     log_info "$HA_CONFIG_DIR/.storage/http already exists - leaving HTTP network config as-is"
