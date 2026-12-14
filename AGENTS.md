@@ -126,7 +126,7 @@ See `.github/copilot-instructions.md` for detailed documentation strategy.
 Use the checkout on the development host and start its on-demand devcontainer
 with the commands in ignored `LOCAL.md`. Keep source edits, dependency setup,
 validation and development Home Assistant inside the container as `vscode`.
-Run authenticated Git, Claude cross-AI reviews, CodeRabbit and Docker on the host.
+Run authenticated Git, independent Codex review, CodeRabbit and Docker on the host.
 Use task branches from an up-to-date `main`; never commit directly to `main`.
 Synchronize available checkouts through GitHub without overwriting unrelated work.
 
@@ -148,19 +148,31 @@ or services. Migration/tooling work does not update production Home Assistant.
 After required checks pass, commit and push authorized task work from the host.
 The owner may explicitly request a commit-only or validation-only task.
 
-Automatically run the host's Claude cross-AI review against the intended
-`origin/main` base and committed head. Record exact revisions and saved runs in
-private task storage. Assess findings; after fixes, obtain a clean delta and then
-an independent clean full review. A changed base or rewritten history needs a
-new full review. Preserve separate owner gates for PR creation, CodeRabbit,
-merging, version changes and releases. Never recursively launch reviews from a
-review session.
+Follow the applicable workspace guidance for the host's independent Codex
+review. After required checks pass and the work is committed, start with a
+fresh, read-only full review of the committed head against the intended
+`origin/main` base. The coordinating chat chooses the reviewer model. Record
+exact revisions and saved runs in private task storage. After fixing or
+disposing of findings, rerun affected checks and obtain a clean delta followed
+by a fresh full review. Only a clean full review of the current head and base
+clears the change. A changed base or rewritten history requires a new full
+pass. Reviewers may inspect the surrounding code and tests for context.
+Findings should identify defects the change introduces, makes reachable or
+worsens.
 
-The repository deliberately scopes CodeRabbit to integration code under
-`custom_components/`. Keep that scope. Do not claim a tooling-only change has
-CodeRabbit coverage when its paths were excluded; use cross-AI review for it
-and report that scope. Run explicitly requested coordinated CLI reviews one at
-a time and repeat cross-AI clearance after CodeRabbit-driven edits.
+Use a clean full Codex result before offering CodeRabbit CLI. Run CodeRabbit
+CLI when the owner authorizes it, and coordinate those reviews one repository
+at a time. The repository scopes CodeRabbit to integration code under
+`custom_components/`. Report any excluded paths, and use Codex for
+tooling-only changes. When the applicable review gates are clear, obtain owner
+authorization before creating any PR and open authorized PRs as drafts. The
+owner initiates the CodeRabbit PR bot review. Return
+fixes from either CodeRabbit stage through the applicable checks and the Codex
+review loop. Keep owner approval for merging, version changes and releases.
+
+The coordinating agent may delegate clearly bounded work to subagents. It owns
+scope, integration, checks and review coordination. Review sessions must never
+launch further reviews or edit the change.
 
 After implementation validation and reviews finish, remove the idle devcontainer even when a PR or owner decision is still pending; recreate it for follow-up work.
 
@@ -173,7 +185,7 @@ After a verified merge or explicit discard, remove only that task's branches
 and return a clean checkout to updated `main`. A closed unmerged PR does not
 authorize discarding its branch. Report pending work on disconnected clients.
 
-Keep host paths and launcher commands in ignored `LOCAL.md`. Keep review records and runtime evidence in private task storage. Never publish credentials, Home Assistant data or host-private details.
+Keep durable host setup and recovery references in ignored `LOCAL.md`. Store review, validation and runtime evidence in private task storage outside the checkout, including for documentation-only work. Never publish credentials, Home Assistant data or host-private details.
 
 ## Docker cleanup at task closeout
 
@@ -601,6 +613,12 @@ After auto-fixes are applied, only manually edit files for errors that **remain 
 
 ## Testing
 
+Keep validation focused on the changed behavior and directly affected paths.
+Run the required project checks. Include a small adjacent fix when it
+directly supports the task and fits the existing validation. Record unrelated
+maintenance or pre-existing defects for follow-up, and raise any that block
+safe completion.
+
 **Test structure:**
 
 - `tests/` mirrors `custom_components/local_photos/` structure
@@ -725,7 +743,14 @@ See `.github/copilot-instructions.md` for detailed workflow guidance.
 
 The pinned `ha-custom-integration-skills` marketplace provides build, planning, publishing, quality and review guidance.
 Run `script/setup/agent-plugins --check` to verify the shared settings agree. Use [`blueprint-decisions`](.agents/skills/blueprint-decisions/SKILL.md) for local decision records.
-The project's cross-AI and CodeRabbit review gates still apply.
+Use the host Codex workflow in [Remote development and review](#remote-development-and-review)
+for the fresh independent reviewer in `haci-change-review`. Keep the skill's
+applicable simplification, validation, `Agent-Review:` trailer and PR reporting
+steps, within this project's task scope. A trailer records completed steps.
+Any resulting head change requires a clean full review of the new head.
+Use that host workflow when the blueprint reminds you to obtain review before
+marking a PR ready. Use Codex for independent review at every stage and report
+any blocker to completing it. Keep the separate CodeRabbit gates.
 
 ## Weekly Template Sync PRs
 
