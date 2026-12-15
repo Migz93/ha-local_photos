@@ -11,15 +11,19 @@
 #   report_missing_symlinks   # from the repository root; prints nothing when every link is one, always returns 0
 
 report_missing_symlinks() {
-    local blob link placeholders=()
-    while read -r _ blob _ link; do
-        if [[ -f $link && ! -L $link && $(git hash-object --no-filters "$link") == "$blob" ]]; then
+    local entry metadata mode blob stage link placeholders=()
+    while IFS= read -r -d '' entry; do
+        metadata=${entry%%$'\t'*}
+        link=${entry#*$'\t'}
+        IFS=' ' read -r mode blob stage <<<"$metadata"
+        [[ $mode == 120000 && $stage == 0 ]] || continue
+        if [[ -f $link && ! -L $link && $(git hash-object --no-filters -- "$link") == "$blob" ]]; then
             placeholders+=("$(printf '%q' "$link")")
         fi
-    done < <(git -c core.quotePath=false ls-files -s 2>/dev/null | awk '/^120000 /')
+    done < <(git ls-files --stage -z 2>/dev/null)
     if ((${#placeholders[@]})); then
         echo "This checkout has no symlinks: ${placeholders[*]} should be links and are plain files, so skills," \
             "path-scoped rules and whatever else reads them are missing. Agents: tell the developer. Repair (on Windows, turn on Developer Mode first): git config core.symlinks true &&" \
-            "rm ${placeholders[*]} && git --literal-pathspecs checkout -- ${placeholders[*]}"
+            "rm -- ${placeholders[*]} && git --literal-pathspecs checkout -- ${placeholders[*]}"
     fi
 }

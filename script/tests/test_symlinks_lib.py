@@ -41,7 +41,7 @@ def test_a_link_held_as_a_plain_file_is_named_with_its_repair(
     (repository / "own-link").write_text("target", encoding="utf-8")
     record_as_link(repository, "own-link")
 
-    assert "rm own-link && git --literal-pathspecs checkout -- own-link" in _report(repository, system_path)
+    assert "rm -- own-link && git --literal-pathspecs checkout -- own-link" in _report(repository, system_path)
 
 
 @pytest.mark.unit

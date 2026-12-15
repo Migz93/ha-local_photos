@@ -344,7 +344,9 @@ for arg in "$@"; do
     case "$prev" in --output-last-message) echo "Review blocked: I could not read any file." >"$arg" ;; esac
     prev="$arg"
 done
-echo "exec: bwrap: No permissions to create a new namespace" >&2
+printf '%s %s\n' \
+    'exec: bwrap:' \
+    'No permissions to create a new namespace' >&2
 """
 
 

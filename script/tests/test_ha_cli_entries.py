@@ -117,8 +117,9 @@ def test_only_the_seeded_token_counts_as_the_development_token(
 
     assert not client.HaClient(REMOTE, "seeded", 1).uses_dev_token
     token_file.write_text("seeded\n", encoding="utf-8")
-    assert client.HaClient(REMOTE, "seeded", 1).uses_dev_token
-    assert not client.HaClient(REMOTE, "other", 1).uses_dev_token
+    assert not client.HaClient(REMOTE, "seeded", 1).uses_dev_token
+    assert client.HaClient("http://127.0.0.1:8123", "seeded", 1, seeded_token=True).uses_dev_token
+    assert not client.HaClient("http://127.0.0.1:8123", "other", 1, seeded_token=True).uses_dev_token
 
 
 @pytest.mark.unit

@@ -224,7 +224,12 @@ class HaClient:
 
         Only an instance holding a copy of that storage accepts it.
         """
-        return TOKEN_FILE.is_file() and self._token == TOKEN_FILE.read_text(encoding="utf-8").strip()
+        if not self._seeded_token:
+            return False
+        try:
+            return self._token == TOKEN_FILE.read_text(encoding="utf-8").strip()
+        except OSError:
+            return False
 
     async def __aenter__(self) -> Self:
         """Open the HTTP session.
