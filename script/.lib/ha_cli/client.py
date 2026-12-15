@@ -369,17 +369,21 @@ class HaClient:
         if self._ws is not None and not self._ws.closed:
             return self._ws
         ws_url = f"{self.url.replace('http', 'ws', 1)}/api/websocket"
+        timeout = self._timeout.total
         try:
-            ws = await self.session.ws_connect(ws_url)
+            async with asyncio.timeout(timeout if timeout is not None and timeout > 0 else None):
+                ws = await self.session.ws_connect(ws_url)
+                # auth_required -> auth -> auth_ok, per homeassistant/components/websocket_api/auth.py
+                await ws.receive_json()
+                await ws.send_json({"type": "auth", "access_token": self._token})
+                result = await ws.receive_json()
+        except TimeoutError as err:
+            await self.session.close()
+            raise HaError(f"timed out opening the WebSocket at {display_origin(self.url)}", EXIT_UNREACHABLE) from err
         except aiohttp.ClientConnectionError as err:
             raise unreachable(self.url) from err
-
-        # auth_required -> auth -> auth_ok, per homeassistant/components/websocket_api/auth.py
-        await ws.receive_json()
-        await ws.send_json({"type": "auth", "access_token": self._token})
-        result = await ws.receive_json()
         if result.get("type") != "auth_ok":
-            await ws.close()
+            await self.session.close()
             raise rejected_token(self.url, seeded_token=self._seeded_token)
         self._ws = ws
         return ws
