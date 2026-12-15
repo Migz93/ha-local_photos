@@ -69,7 +69,7 @@ class HaError(Exception):
 
 def default_url() -> str:
     """Return the configured URL or the normal local development endpoint."""
-    return os.environ.get("HA_URL") or DEFAULT_URL
+    return os.environ.get("HA_URL", DEFAULT_URL)
 
 
 def unreachable(url: str) -> HaError:

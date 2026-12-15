@@ -182,7 +182,12 @@ def build_parser(domain: str) -> argparse.ArgumentParser:
 
 async def dispatch(args: argparse.Namespace) -> int:
     """Open a client and run the selected command."""
-    token, seeded = ("", False) if args.func is commands.cmd_token else read_token(args.url)
+    if args.func is commands.cmd_token:
+        token, seeded = "", False
+    else:
+        if not args.url.strip():
+            raise HaError("Home Assistant URL is empty — set HA_URL or use --url")
+        token, seeded = read_token(args.url)
     async with HaClient(args.url, token, args.timeout, seeded_token=seeded) as client:
         return await args.func(client, args)
 

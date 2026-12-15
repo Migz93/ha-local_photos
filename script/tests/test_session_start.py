@@ -44,7 +44,8 @@ def repository(tmp_path: Path) -> Path:
     repo = tmp_path / "repository"
     (repo / "script" / ".lib").mkdir(parents=True)
     (repo / "script" / "setup").mkdir()
-    shutil.copy(ROOT / "script" / ".lib" / "output.sh", repo / "script" / ".lib" / "output.sh")
+    for library in ("output.sh", "symlinks.sh"):
+        shutil.copy(ROOT / "script" / ".lib" / library, repo / "script" / ".lib" / library)
     _stub(repo, "bootstrap", "mkdir -p .local/ha-venv/bin && touch .local/ha-venv/bin/activate")
     _stub(repo, "toolchain", "true")
     subprocess.run(["git", "init", "--quiet"], cwd=repo, check=True)
@@ -114,12 +115,21 @@ def test_local_session_reports_missing_environment(repository: Path, tmp_path: P
 
 
 @pytest.mark.unit
-def test_local_session_is_silent_when_set_up(repository: Path, tmp_path: Path, hook_path: str) -> None:
-    """A checkout that is already set up adds nothing to the agent's context."""
+@pytest.mark.parametrize("missing_symlink", [False, True])
+def test_local_session_reports_only_needed_fixes(
+    repository: Path, tmp_path: Path, hook_path: str, missing_symlink: bool, record_as_link: Callable[[Path, str], None]
+) -> None:
+    """A ready checkout is silent unless tracked symlinks are missing."""
     _make_venv(repository)
+    if missing_symlink:
+        (repository / "skill-link").write_text("skills/example", encoding="utf-8")
+        record_as_link(repository, "skill-link")
     result = _run(repository, tmp_path, hook_path)
     assert result.returncode == 0
-    assert result.stdout == ""
+    if missing_symlink:
+        assert "skill-link should be links and are plain files" in result.stdout
+    else:
+        assert result.stdout == ""
 
 
 @pytest.mark.unit

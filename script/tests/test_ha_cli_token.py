@@ -65,6 +65,8 @@ def test_ha_token_is_used_for_a_remote_target(client: ModuleType, monkeypatch: p
     [
         ("http://192.0.2.1:8123", ["states"]),
         ("http://127.0.0.1:8123", ["--url", "http://192.0.2.1:8123", "states"]),
+        ("", ["states"]),
+        ("http://127.0.0.1:8123", ["--url", " ", "states"]),
     ],
 )
 def test_the_command_checks_the_url_it_connects_to(
@@ -78,8 +80,13 @@ def test_the_command_checks_the_url_it_connects_to(
     monkeypatch.setenv("HA_URL", ha_url)
     cli = importlib.import_module("ha_cli.__main__")
 
-    assert cli.main(argv) == client.EXIT_AUTH
-    assert "set HA_TOKEN" in capsys.readouterr().err
+    if not ha_url or ("--url" in argv and not argv[1].strip()):
+        monkeypatch.setenv("HA_TOKEN", "unused-for-empty-url")
+        assert cli.main(argv) == client.EXIT_ERROR
+        assert "URL is empty" in capsys.readouterr().err
+    else:
+        assert cli.main(argv) == client.EXIT_AUTH
+        assert "set HA_TOKEN" in capsys.readouterr().err
 
 
 @pytest.mark.unit

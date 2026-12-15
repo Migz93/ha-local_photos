@@ -66,6 +66,9 @@ fi
 
 # shellcheck source=script/.lib/output.sh
 source script/.lib/output.sh
+# shellcheck source=script/.lib/symlinks.sh
+source script/.lib/symlinks.sh
+report_missing_symlinks
 
 if [[ -n ${CLAUDE_ENV_FILE:-} ]]; then
     # shellcheck disable=SC2016 # expands when the agent reads the file, before each command
