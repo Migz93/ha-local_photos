@@ -63,7 +63,7 @@ concisely by design, so this only matters for `script/test`, the one command her
 ### Other scripts
 
 ```bash
-script/develop           # take over this checkout's Home Assistant, on :8123 or the next free port (see below)
+script/develop           # start or restart this checkout's Home Assistant on its configured port
 script/ha                # query and control the running instance (see below)
 script/ha-env            # Home Assistant environments: list, add/remove latest, beta or a pinned custom, use one, refresh
 script/setup/seed-auth   # mint the token script/ha uses — run by script/develop

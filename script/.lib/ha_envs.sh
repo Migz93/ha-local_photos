@@ -374,7 +374,7 @@ ha_envs_migrate() {
         deactivate
     fi
     # The root can be a Docker volume mount point, which only lets its contents be deleted.
-    find "$root" -mindepth 1 -maxdepth 1 ! -name versions ! -name slots ! -name python ! -name .uv-cache \
+    find -H "$root" -mindepth 1 -maxdepth 1 ! -name versions ! -name slots ! -name python ! -name .uv-cache \
         -exec rm -rf {} +
     hash -r
 }
