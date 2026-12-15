@@ -102,6 +102,16 @@ def read_token(url: str) -> str:
     return token
 
 
+async def _reject_dev_token_redirect(
+    _session: aiohttp.ClientSession, _context: object, params: aiohttp.TraceRequestRedirectParams
+) -> None:
+    """Keep implicit development credentials on the explicitly selected local endpoint."""
+    params.response.close()
+    raise HaError(
+        "Home Assistant redirected a request with the local development token — check HA_URL or --url", EXIT_AUTH
+    )
+
+
 class HaClient:
     """REST and WebSocket access to one Home Assistant instance."""
 
@@ -129,7 +139,17 @@ class HaClient:
         and `ha watch` deliberately holds one open for longer than any request.
         The timeout is applied per REST call instead.
         """
-        self._session = aiohttp.ClientSession(headers={"Authorization": f"Bearer {self._token}"})
+        trace_configs: list[aiohttp.TraceConfig] = []
+        if self.uses_dev_token:
+            if not _is_local(self.url):
+                raise HaError(_REMOTE_NEEDS_TOKEN_HINT.format(url=self.url), EXIT_AUTH)
+            trace = aiohttp.TraceConfig()
+            # Website redirects are normally followed before the WebSocket's auth message is sent.
+            trace.on_request_redirect.append(_reject_dev_token_redirect)
+            trace_configs.append(trace)
+        self._session = aiohttp.ClientSession(
+            headers={"Authorization": f"Bearer {self._token}"}, trace_configs=trace_configs
+        )
         return self
 
     async def __aexit__(self, *_exc: object) -> None:

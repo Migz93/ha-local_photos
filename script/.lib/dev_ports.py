@@ -122,7 +122,18 @@ def http_port(config_dir: Path, *, fixed: bool) -> int:
     marker = read_json(marker_file) or {}
     preferred = marker.get("preferred", stored) if marker.get("written") == stored else stored
 
-    if (requested := requested_port("HA_PORT")) is not None:
+    requested = requested_port("HA_PORT")
+    stable_port = stable.get("server_port", HTTP_PORT)
+    if trial is not None and stable_port != stored:
+        # Leave the trial and its fallback intact so Home Assistant can roll back.
+        port = stored if is_free(stored) else exactly(stable_port, "The pending port is also in use.")
+        if requested is not None and requested != port:
+            print(
+                "HA_PORT override deferred until Home Assistant resolves the pending network change.", file=sys.stderr
+            )
+        return port
+
+    if requested is not None:
         port = exactly(requested, "Choose another HA_PORT, or leave it unset.")
     elif preferred != HTTP_PORT:
         port = exactly(preferred, "It is the port set under Settings > System > Network; HA_PORT=<port> overrides it.")
@@ -130,13 +141,6 @@ def http_port(config_dir: Path, *, fixed: bool) -> int:
         port = exactly(HTTP_PORT, "This container forwards only that one — stop what holds it, or set HA_PORT.")
     else:
         port = first_free(HTTP_PORT)
-
-    # A pending network change can still roll back. Leave both ports intact
-    # until Home Assistant confirms or rejects that change.
-    if trial is not None and stable.get("server_port", HTTP_PORT) != stored:
-        if port != stored:
-            raise PortError("Confirm or cancel the pending Home Assistant port change before overriding it.")
-        return port
 
     if port != stored:
         for slot in (stable, trial):
