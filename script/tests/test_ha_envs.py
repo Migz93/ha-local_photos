@@ -142,11 +142,19 @@ def test_an_unchanged_environment_is_not_installed_again(workdir: Path) -> None:
 
 
 @pytest.mark.unit
-def test_a_failed_build_keeps_the_previous_version(workdir: Path) -> None:
-    """The slot moves only after its new version built; the unfinished build is removed."""
+@pytest.mark.parametrize("linked_slots", [False, True])
+def test_a_failed_refresh_keeps_the_previous_version(workdir: Path, linked_slots: bool) -> None:
+    """Build failure and linked slot storage both leave an existing environment intact."""
     _bash(workdir, "ha_envs_refresh beta")
+    if linked_slots:
+        slots = _root(workdir) / "slots"
+        other = workdir / "external-slots"
+        slots.rename(other)
+        slots.symlink_to(other, target_is_directory=True)
 
-    result = _bash(workdir, "ha_envs_refresh beta", STUB_BETA="2026.12.0b2", STUB_FAIL="2026.12.0b2")
+    result = _bash(
+        workdir, "ha_envs_refresh beta", STUB_BETA="2026.12.0b2", STUB_FAIL="" if linked_slots else "2026.12.0b2"
+    )
 
     assert result.returncode == 1
     assert _slot(workdir, "beta") == "2026.12.0b1"

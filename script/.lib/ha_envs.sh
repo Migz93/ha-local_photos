@@ -168,7 +168,7 @@ ha_envs_build() {
     local version="$1" root dir inputs running_version
     root="$(ha_venv_preferred_path)"
     dir="$root/versions/$version"
-    if [[ -L $dir || -L $root/versions || -L $root || -L ${root%/*} || -L $root/python ]]; then
+    if [[ -L $dir || -L $root/versions || -L $root || -L ${root%/*} || -L $root/python || -L $root/slots ]]; then
         log_error "Refusing to update linked Home Assistant environment storage: $dir"
         return 1
     fi
