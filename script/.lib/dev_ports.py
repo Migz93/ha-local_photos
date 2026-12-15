@@ -70,10 +70,10 @@ def exactly(port: int, hint: str) -> int:
     return port
 
 
-def first_free(start: int) -> int:
+def first_free(start: int, *, exclude: int | None = None) -> int:
     """The first free port from start on."""
     for port in range(start, start + SEARCH):
-        if is_free(port):
+        if port != exclude and is_free(port):
             return port
     raise PortError(f"no free port between {start} and {start + SEARCH - 1}")
 
@@ -140,11 +140,13 @@ def http_port(config_dir: Path, *, fixed: bool) -> int:
     return port
 
 
-def debugpy_port() -> int:
+def debugpy_port(*, exclude: int | None = None) -> int:
     """Choose the port the debugpy integration listens on."""
     if (requested := requested_port("HA_DEBUGPY_PORT")) is not None:
+        if requested == exclude:
+            raise PortError(f"HA_DEBUGPY_PORT={requested} conflicts with the selected Home Assistant HTTP port")
         return exactly(requested, "Choose another HA_DEBUGPY_PORT, or leave it unset.")
-    return first_free(DEBUGPY_PORT)
+    return first_free(DEBUGPY_PORT, exclude=exclude)
 
 
 def wait_until_free(ports: list[int], seconds: float = 5.0) -> None:
@@ -161,7 +163,8 @@ def main(argv: list[str] | None = None) -> int:
     http = sub.add_parser("http")
     http.add_argument("--config-dir", type=Path, required=True)
     http.add_argument("--fixed", action="store_true")
-    sub.add_parser("debugpy")
+    debugpy = sub.add_parser("debugpy")
+    debugpy.add_argument("--exclude", type=int)
     sub.add_parser("wait").add_argument("ports", type=int, nargs="+")
     args = parser.parse_args(argv)
 
@@ -171,7 +174,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "http":
             print(http_port(args.config_dir, fixed=args.fixed))
         else:
-            print(debugpy_port())
+            print(debugpy_port(exclude=args.exclude))
     except PortError as err:
         print(f"error: {err}", file=sys.stderr)
         return 1

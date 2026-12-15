@@ -142,7 +142,12 @@ def test_a_named_cli_never_falls_back_to_another(tmp_path: Path, cli: str, signe
 @pytest.mark.parametrize(
     ("cli", "expected"),
     [
-        pytest.param("claude", "claude --print --tools  --model m1", id="claude"),
+        pytest.param(
+            "claude",
+            'claude --print --safe-mode --restricted --strict-mcp-config --mcp-config {"mcpServers":{}} '
+            "--permission-mode dontAsk --tools  --model m1",
+            id="claude",
+        ),
         pytest.param(
             "copilot",
             "copilot --silent --no-custom-instructions --deny-tool=write --deny-tool=shell --model m1",

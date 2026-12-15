@@ -107,7 +107,7 @@ ha_envs_install() {
     # Callers test this function, which switches set -e off inside it: every step has to fail on its own.
     (
         set -uo pipefail
-        _use_venv "$dir"
+        _use_venv "$dir" || exit 1
         log_header "Installing development dependencies into Home Assistant $version"
         uv pip install --requirement requirements_dev.txt || exit 1
 
@@ -162,31 +162,36 @@ ha_envs_install() {
     return "$status"
 }
 
-# ha_envs_build VERSION — create versions/VERSION if needed and bring its packages up to date. A venv that never
+# ha_envs_build VERSION — create versions/VERSION if needed and update its packages. A venv that never
 # completed is rebuilt from scratch; a complete one that fails to update is kept as it was.
 ha_envs_build() {
-    local version="$1" dir inputs
+    local version="$1" dir inputs running_version
     dir="$(ha_venv_preferred_path)/versions/$1"
     inputs="$(ha_envs_inputs "$version")"
+    if [[ -f $dir/.ha-version && -f $dir/.ha-inputs && $(<"$dir/.ha-inputs") == "$inputs" ]]; then
+        log_info "Home Assistant $version is up to date"
+        return 0
+    fi
+    running_version=$(ha_envs_version_of "$(ha_running_slot)")
+    if [[ $version == "$running_version" ]]; then
+        log_warning "Home Assistant $version is in use — stop it before updating the shared environment"
+        return 2
+    fi
     if [[ -f $dir/.ha-version ]]; then
-        if [[ -f $dir/.ha-inputs && $(<"$dir/.ha-inputs") == "$inputs" ]]; then
-            log_info "Home Assistant $version is up to date"
-            return 0
-        fi
         if ! ha_envs_install "$dir" "$version"; then
             log_warning "Could not update the Home Assistant $version environment — keeping it as it was"
             return 1
         fi
     else
         rm -rf "$dir"
-        mkdir -p "${dir%/*}" || return 1
+        mkdir -p "${dir%/*}"
         log_info "Creating the Home Assistant $version environment"
         if ! ha_envs_create_venv "$dir" "$version" || ! ha_envs_install "$dir" "$version"; then
             rm -rf "$dir"
             log_error "Could not build the Home Assistant $version environment"
             return 1
         fi
-        printf '%s\n' "$version" >"$dir/.ha-version" || return 1
+        printf '%s\n' "$version" >"$dir/.ha-version"
     fi
     printf '%s\n' "$inputs" >"$dir/.ha-inputs"
 }
@@ -200,7 +205,7 @@ ha_envs_refresh() {
         return 2
     fi
     ha_envs_resolve "$slot" version || return 1
-    ha_envs_build "$version" || return 1
+    ha_envs_build "$version" || return $?
     root="$(ha_venv_preferred_path)"
     mkdir -p "$root/slots" && ln -sfn "../versions/$version" "$root/slots/$slot" || return 1
     touch "$root/slots/.$slot.refreshed"
@@ -238,6 +243,10 @@ ha_envs_remove() {
     fi
     if [[ $slot == "$(ha_current_slot)" ]]; then
         log_error "$slot is the active environment — run: script/ha-env use minimum"
+        return 1
+    fi
+    if [[ $slot == "$(ha_running_slot)" ]]; then
+        log_error "$slot is used by a running Home Assistant instance — stop it first"
         return 1
     fi
     rm -f "$(ha_venv_preferred_path)/slots/$slot" "$(ha_venv_preferred_path)/slots/.$slot.refreshed"

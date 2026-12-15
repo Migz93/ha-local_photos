@@ -213,8 +213,8 @@ agent_resolve() {
 # "review" runs it in DIR with its agent instructions, to read and not to write. The caller writes the diff into a
 # file in DIR, and makes DIR no git checkout, so no session-start hook acts there.
 #
-# What holds the CLI back differs. Claude Code gets no built-in tools for a prompt, but keeps its MCP servers; for a
-# review it gets reading tools only, and none of the project's settings or MCP servers, which would widen that. Codex gets no MCP server, app or plugin
+# Claude Code gets no tools or MCP servers for a prompt. For a review it gets reading tools only, and none
+# of the project's settings or MCP servers. Codex gets no MCP server, app or plugin
 # and a read-only sandbox for its shell, which stops writes there but not reads outside DIR; its web search stays on,
 # to check against current documentation. Copilot is denied writing and the shell, since git and rg take options that
 # write files or run commands, and OpenCode runs its plan agent; both keep their other tools and MCP servers.
@@ -285,7 +285,8 @@ _agent_run() {
             set -- --restricted --strict-mcp-config --setting-sources user --permission-mode dontAsk \
                 --tools "Read,Grep,Glob" "$@" --allowedTools Read Grep Glob
         else
-            set -- --tools "" "$@"
+            set -- --safe-mode --restricted --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
+                --permission-mode dontAsk --tools "" "$@"
         fi
         (cd "$dir" && "$AGENT_BIN" --print "$@") <"$prompt_file" >"$answer" || status=$?
         ;;
