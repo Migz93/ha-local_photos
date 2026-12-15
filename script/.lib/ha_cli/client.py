@@ -139,6 +139,11 @@ def _owns_connection(pid: int, start_time: float, peer: tuple[str, int], client:
 class _DevelopmentConnector(aiohttp.TCPConnector):
     """Authenticate only after the actual peer socket has been identified."""
 
+    def __init__(self, request_timeout: float | None) -> None:
+        """Use the selected CLI timeout for WebSocket establishment as well as REST."""
+        super().__init__()
+        self._request_timeout = request_timeout
+
     async def connect(
         self, req: aiohttp.ClientRequest, traces: list[Trace], timeout: aiohttp.ClientTimeout
     ) -> Connection:
@@ -146,27 +151,45 @@ class _DevelopmentConnector(aiohttp.TCPConnector):
         state = run_state()
         if not state.running or state.pid is None or state.pid <= 1 or state.started is None:
             raise unreachable(str(req.url))
-        connection = await super().connect(req, traces, timeout)
-        try:
-            transport = connection.transport
-            peer_address = transport.get_extra_info("peername") if transport is not None else None
-            client_address = transport.get_extra_info("sockname") if transport is not None else None
-            if peer_address and client_address:
-                peer = _tcp_endpoint(peer_address)
-                client = _tcp_endpoint(client_address)
-                # The server may not have accepted a newly established TCP connection yet.
-                for _ in range(5):
-                    if await asyncio.to_thread(_owns_connection, state.pid, state.started.timestamp(), peer, client):
-                        return connection
-                    await asyncio.sleep(0.02)
-        except BaseException:
-            connection.close()
-            raise
-        connection.close()
-        raise HaError(
-            "Cannot verify the connected Home Assistant process — start this checkout with ./script/develop or set HA_TOKEN",
-            EXIT_AUTH,
+        if psutil is None:
+            raise HaError("Cannot verify the local development connection without psutil — set HA_TOKEN", EXIT_AUTH)
+
+        budget = min(
+            (
+                value
+                for value in (self._request_timeout, timeout.total, timeout.connect)
+                if value is not None and value > 0
+            ),
+            default=10.0,
         )
+        connection: Connection | None = None
+        try:
+            async with asyncio.timeout(budget):
+                connection = await super().connect(req, traces, timeout)
+                transport = connection.transport
+                peer_address = transport.get_extra_info("peername") if transport is not None else None
+                client_address = transport.get_extra_info("sockname") if transport is not None else None
+                if peer_address and client_address:
+                    peer = _tcp_endpoint(peer_address)
+                    client = _tcp_endpoint(client_address)
+                    # A completed TCP handshake can still be waiting in the server's accept queue.
+                    while not await asyncio.to_thread(
+                        _owns_connection, state.pid, state.started.timestamp(), peer, client
+                    ):
+                        await asyncio.sleep(0.05)
+                    return connection
+        except TimeoutError as err:
+            if connection is not None:
+                connection.close()
+            raise unreachable(str(req.url)) from err
+        except BaseException:
+            if connection is not None:
+                connection.close()
+            raise
+
+        if connection is not None:
+            connection.close()
+        raise HaError("Cannot identify the local development connection — set HA_TOKEN", EXIT_AUTH)
 
 
 async def _reject_dev_token_redirect(
@@ -215,7 +238,7 @@ class HaClient:
         if self._seeded_token:
             if not _is_local(self.url):
                 raise HaError(_REMOTE_NEEDS_TOKEN_HINT.format(url=self.url), EXIT_AUTH)
-            connector = _DevelopmentConnector()
+            connector = _DevelopmentConnector(self._timeout.total)
             trace = aiohttp.TraceConfig()
             # Website redirects are normally followed before the WebSocket's auth message is sent.
             trace.on_request_redirect.append(_reject_dev_token_redirect)
