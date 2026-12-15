@@ -239,6 +239,8 @@ _agent_codex_mcp_enabled() {
         if length != 1 or (.[0] | type) != "array" then error("expected one MCP server list")
         elif any(.[0][]; type != "object" or (.name | type) != "string" or .name == "") then
             error("invalid MCP server entry")
+        elif any(.[0][]; .enabled != false and (.name | test("[^A-Za-z0-9_-]"))) then
+            error("invalid enabled MCP server name")
         else .[0][] | select(.enabled != false) | .name
         end
     ' <<<"$list"

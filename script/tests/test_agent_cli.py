@@ -659,6 +659,7 @@ def test_codex_runs_with_every_mcp_server_off(tmp_path: Path, script: str) -> No
         pytest.param("", id="no-answer"),
         pytest.param("  \t  ", id="whitespace-only-listing"),
         pytest.param("[{}]", id="missing-server-name"),
+        pytest.param('[{"name": "   ", "enabled": true}]', id="whitespace-only-name"),
         pytest.param("not json", id="unreadable"),
         pytest.param('{"name": "x"}', id="not-a-list"),
         pytest.param('[{"name": "a.b", "enabled": true}]', id="name-an-override-cannot-address"),
