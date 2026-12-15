@@ -12,7 +12,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from .client import EXIT_UNREACHABLE, TOKEN_FILE, HaError, display_origin
-from .instance import CONFIG_DIR, develop_run, run_state
+from .instance import CONFIG_DIR, develop_run, is_unlinked_checkout_path, run_state
 from .output import emit_json, emit_pairs, emit_table
 
 if TYPE_CHECKING:
@@ -423,7 +423,15 @@ async def cmd_setup_info(client: HaClient, args: argparse.Namespace) -> int:
 
 def cmd_token() -> int:
     """Show the development token's metadata — never the token itself."""
+    if not is_unlinked_checkout_path(META_FILE):
+        raise HaError("Development token metadata needs checkout-owned storage")
     if not META_FILE.is_file():
         raise HaError("no development token — run ./script/develop")
-    emit_pairs(json.loads(META_FILE.read_text(encoding="utf-8")) | {"token_file": str(TOKEN_FILE)})
+    try:
+        metadata = json.loads(META_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        raise HaError("Cannot read development token metadata") from err
+    if not isinstance(metadata, dict):
+        raise HaError("Invalid development token metadata")
+    emit_pairs(metadata | {"token_file": str(TOKEN_FILE)})
     return 0

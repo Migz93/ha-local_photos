@@ -110,16 +110,32 @@ def test_the_command_checks_the_url_it_connects_to(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("linked", [False, True])
 def test_token_metadata_needs_no_token(
-    client: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    client: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    linked: bool,
 ) -> None:
-    """`script/ha token` reads a local file, even with an invalid HA_URL."""
+    """The token command can read local metadata without a valid URL or bearer token."""
     commands = importlib.import_module("ha_cli.commands")
     meta = tmp_path / "meta.json"
     meta.write_text('{"expires": "soon"}', encoding="utf-8")
+    if linked:
+        other = tmp_path / "separate-meta.json"
+        meta.rename(other)
+        meta.symlink_to(other)
     monkeypatch.setattr(commands, "META_FILE", meta)
     monkeypatch.setenv("HA_URL", "http://localhost:badport")
     cli = importlib.import_module("ha_cli.__main__")
 
-    assert cli.main(["token"]) == client.EXIT_OK
-    assert "soon" in capsys.readouterr().out
+    result = cli.main(["token"])
+    output = capsys.readouterr()
+    if linked:
+        assert result == client.EXIT_ERROR
+        assert "checkout-owned" in output.err
+        assert output.out == ""
+    else:
+        assert result == client.EXIT_OK
+        assert "soon" in output.out
