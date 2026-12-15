@@ -81,10 +81,12 @@ def run_lock() -> Generator[bool]:
 def run_state(lock_file: Path | None = None) -> RunState:
     """Return whether a local Home Assistant currently holds its run lock."""
     lock_file = lock_file or LOCK_FILE
-    if not lock_file.is_file():
-        return RunState(running=False)
+    flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
     try:
-        with lock_file.open("a+", encoding="utf-8") as handle:
+        with os.fdopen(os.open(lock_file, flags), "r", encoding="utf-8") as handle:
+            lock_stat = os.fstat(handle.fileno())
+            if not stat.S_ISREG(lock_stat.st_mode) or lock_stat.st_nlink != 1:
+                return RunState(running=False)
             try:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
@@ -93,7 +95,7 @@ def run_state(lock_file: Path | None = None) -> RunState:
                 running = False
             handle.seek(0)
             raw = handle.read().strip()
-    except OSError:
+    except OSError, UnicodeError:
         return RunState(running=False)
 
     if not running or not raw:

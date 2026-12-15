@@ -54,6 +54,7 @@ def _bash(workdir: Path, commands: str, **stubs: str) -> subprocess.CompletedPro
         env={**env, **VERSIONS, **stubs},
         capture_output=True,
         text=True,
+        timeout=30,
         check=False,
     )
 
@@ -181,8 +182,12 @@ def test_a_failed_install_step_fails_the_build(workdir: Path, failing: dict[str,
 
 
 @pytest.mark.unit
-def test_a_complete_install_marks_the_build(workdir: Path) -> None:
-    """With every step succeeding, the install ends with Home Assistant itself and the build is marked."""
+@pytest.mark.parametrize("non_regular_lock", [False, True])
+def test_a_complete_install_marks_the_build(workdir: Path, non_regular_lock: bool) -> None:
+    """Install through the normal build path, ignoring a FIFO in place of a run lock."""
+    if non_regular_lock:
+        (workdir / "config").mkdir()
+        os.mkfifo(workdir / "config" / ".ha_run.lock")
     result = _install(workdir)
 
     assert result.returncode == 0, result.stderr

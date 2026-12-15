@@ -190,13 +190,18 @@ ha_running() {
     local extra_config_root
     extra_config_root=$(ha_extra_config_root)
     python3 - config/.ha_run.lock "$extra_config_root"/*/.ha_run.lock <<'PY'
-import fcntl, sys
+import fcntl, os, stat, sys
+flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
 for name in sys.argv[1:]:
     try:
-        with open(name, "a") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        sys.exit(0)
+        with os.fdopen(os.open(name, flags), "rb") as handle:
+            lock_stat = os.fstat(handle.fileno())
+            if not stat.S_ISREG(lock_stat.st_mode) or lock_stat.st_nlink != 1:
+                continue
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                sys.exit(0)
     except OSError:
         continue
 sys.exit(1)
