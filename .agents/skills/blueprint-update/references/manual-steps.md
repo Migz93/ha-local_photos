@@ -56,8 +56,9 @@ A repository that is content with the raised limit records the step as skipped.
 **Check:** `grep -qs 'changes\.title' .github/workflows/pr-title.yml; [ "$?" -eq 1 ]`
 
 Editing a pull request's description cancelled a running `PR title` check and skipped the new one, which counts as
-passed, so the title went unchecked. The fixed `pr-title.yml` reaches a repository through the sync only with
-`TEMPLATE_SYNC_TARGET_PAT`; without one, copy it from the blueprint.
+passed, so the title went unchecked. This repository keeps `.github/workflows/pr-title.yml` in
+`.templatesyncignore`. To adopt the fix, review the blueprint's workflow and apply the change manually, preserving
+any project-specific PR-title policy.
 
 ## `readme-action-examples` — 2026-12-08
 
