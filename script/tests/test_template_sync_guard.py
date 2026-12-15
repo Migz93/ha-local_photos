@@ -223,6 +223,7 @@ def test_mise_pins_are_compared_within_their_table(synced: Path, path: str) -> N
         '[tools.node]\nversion = "24.1.0"\n\n[tools.uv]\nversion = "0.14.0"\n'
         '[tools]\nbun = { version = "1.4.0" }\n' + _dry_run_task("24.24.0", "45.28.5")
     )
+    base += '\n[env]\n    PORT = "8123"\n'
     _write(synced, {path: base})
     subprocess.run(["git", "add", "."], cwd=synced, check=True)
     subprocess.run(["git", "commit", "--quiet", "-m", "test: tables"], cwd=synced, check=True)
@@ -257,16 +258,18 @@ def test_a_commented_example_is_not_a_pin(synced: Path) -> None:
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ("key", "name"),
-    [("'npm:prettier'", "npm:prettier"), ('tools."npm:prettier"', "tools.npm:prettier")],
+    ("key", "name", "header"),
+    [
+        ("'npm:prettier'", "npm:prettier", "[tools]\n"),
+        ('tools."npm:prettier"', "tools.npm:prettier", ""),
+    ],
 )
-def test_restores_a_pin_under_a_quoted_key(synced: Path, key: str, name: str) -> None:
-    """A TOML key quoted with either mark, or dotted with a quoted part, names a pin like any other."""
-    _write(synced, {"mise.toml": f'{key} = "3.9.0"\n'})
+def test_restores_a_pin_under_a_quoted_key(synced: Path, key: str, name: str, header: str) -> None:
+    """Recognize a quoted tool key in its table or a dotted declaration of that tool."""
+    _write(synced, {"mise.toml": f'{header}{key} = "3.9.0"\n'})
     subprocess.run(["git", "commit", "--quiet", "-am", "test: quoted key"], cwd=synced, check=True)
-    _write(synced, {**SYNCED, "mise.toml": f'{key} = "3.8.2"\n'})
-
+    _write(synced, {**SYNCED, "mise.toml": f'{header}{key} = "3.8.2"\n'})
     result = _guard(synced)
 
-    assert _read(synced, "mise.toml") == f'{key} = "3.9.0"\n'
+    assert _read(synced, "mise.toml") == f'{header}{key} = "3.9.0"\n'
     assert f"| `mise.toml` | `{name}` | 3.8.2 | 3.9.0 |" in result.stdout

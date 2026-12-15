@@ -186,13 +186,13 @@ def pins(text: str, reader: Reader) -> dict[str, list[Occurrence]]:
                 if not mise_tools_table(tools_path):
                     continue
                 pin_path = tools_path + key_path
-            elif match["tool_options"] and not mise_tools_table(pin_path[:-1]):
-                continue
             label = ".".join(key_path)
-            if pin_path[-1] == "version" and mise_tools_table(pin_path[:-2]):
+            if pin_path[-1] == "version" and mise_tools_table(pin_path[:-2]) and not match["tool_options"]:
                 pin_path = pin_path[:-1]
                 if key_path == ("version",):
                     label = pin_path[-1]
+            elif not mise_tools_table(pin_path[:-1]) and (pin_path != ("min_version",) or match["tool_options"]):
+                continue
             lookup = repr(pin_path)
         found.setdefault(lookup, []).append((match[version], match.span(value), match[value], label))
     return found
