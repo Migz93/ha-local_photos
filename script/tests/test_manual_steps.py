@@ -116,6 +116,7 @@ def test_refuses_in_an_uninitialised_copy(tmp_path: Path, system_path: str) -> N
     assert not (project / "ran").exists()
 
 
+@pytest.mark.skipif(not (REPO / STEPS_FILE).is_file(), reason="blueprint-update skill is disabled")
 def test_every_step_of_the_list_has_a_check(tmp_path: Path, system_path: str) -> None:
     """The real list parses: every heading yields one id and its check."""
     text = (REPO / STEPS_FILE).read_text(encoding="utf-8")

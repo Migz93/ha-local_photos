@@ -5,7 +5,7 @@
       "source": {
         "source": "github",
         "repo": "jpawlowski/ha-custom-integration-skills",
-        "ref": "v1"
+        "ref": "v1.1.0"
       }
     }
   },

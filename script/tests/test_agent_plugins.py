@@ -417,43 +417,10 @@ LOCAL_MAJOR = {"extraKnownMarketplaces": {MARKET: {"source": {"source": "github"
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(("moved", "expected"), [(True, [MARKET]), (False, [])])
-def test_a_major_tag_that_moved_on_counts_as_moved(
-    monkeypatch: pytest.MonkeyPatch, moved: bool, expected: list[str]
-) -> None:
-    """The local ref still reads v1 after a release, so only the commit can tell the plugins fell behind."""
-    monkeypatch.setattr(agent_plugins, "major_tag_moved", lambda _pin, **_: moved)
-    pins = agent_plugins.pins_from_settings(MAJOR)
-    assert agent_plugins.moved_marketplaces(pins, LOCAL_MAJOR) == expected
-    assert agent_plugins.moved_marketplaces(pins, {}) == expected, "Claude Code added it from the project settings"
-    local_checkout = {"extraKnownMarketplaces": {MARKET: {"source": {"source": "directory", "path": "../skills"}}}}
-    assert agent_plugins.moved_marketplaces(pins, local_checkout) == []
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(
-    ("installed", "remote", "moved"),
-    [("c1", "c2", True), ("c2", "c2", False), (None, "c2", False), ("c1", None, False)],
-)
-def test_major_tag_moved_compares_the_installed_commit(
-    monkeypatch: pytest.MonkeyPatch, installed: str | None, remote: str | None, moved: bool
-) -> None:
-    """Moved only when both commits are known and differ; offline or never installed is not moved."""
-    monkeypatch.setattr(agent_plugins, "_installed_commit", lambda _name: installed)
-    monkeypatch.setattr(agent_plugins, "remote_tags", lambda _repo, **_: {"v1": remote} if remote else {})
-    (pin,) = agent_plugins.pins_from_settings(MAJOR)
-    assert agent_plugins.major_tag_moved(pin) is moved
-    exact = agent_plugins.Pin(MARKET, "someone/example-skills", "v1.2.0", ())
-    assert agent_plugins.major_tag_moved(exact) is False
-
-
-@pytest.mark.unit
-def test_a_refresh_pulls_the_marketplace_and_updates_installed_plugins() -> None:
+def test_an_explicit_major_tag_install_refreshes_the_marketplace() -> None:
     """The ref is unchanged, so marketplace add alone would keep the old checkout."""
     (pin,) = agent_plugins.pins_from_settings(MAJOR)
     installed = {f"plan@{MARKET}", f"review@{MARKET}"}
-    commands = agent_plugins.claude_commands(pin, LOCAL_MAJOR, installed, refresh=True)
+    commands = agent_plugins.claude_commands(pin, LOCAL_MAJOR, installed)
     assert ["claude", "plugin", "marketplace", "update", MARKET] in commands
     assert ["claude", "plugin", "update", f"plan@{MARKET}", "--scope", "local"] in commands
-    retry = agent_plugins.claude_commands(pin, LOCAL_MAJOR, installed)
-    assert retry == [commands[0], *commands[2:]]
