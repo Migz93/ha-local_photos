@@ -16,22 +16,6 @@ holds plain files where the repository has symlinks. `AGENTS.md` and `docs/` are
 2. Where `docs/development/LOCAL_SETUP.md` exists, take over its _Windows_ section from the blueprint and drop the
    older sentence about WSL2 under _On your own machine_.
 
-## `logic-and-sources-layout` — 2026-12-13
-
-**Check:** `grep -qs '^- .logic/. ' AGENTS.md && grep -qs 'coordinator/sources/' AGENTS.md && script/architecture-check >/dev/null`
-
-The package list gained `logic/`, for a data model and computation without Home Assistant, and `coordinator/sources/`,
-for one adapter per source in an integration with several. Both are optional, and `api/` and `logic/` must now import
-nothing from `homeassistant` or the rest of the integration, which `script/architecture-check` enforces. `AGENTS.md`
-is not synced:
-
-1. In _Integration Structure_, add the `logic/` line and the `coordinator/sources/` note from the blueprint's
-   `AGENTS.md`, and to the unique-ID contract the sentence pointing to `blueprint.config_flow` for a source with no
-   device and no account. Keep the file within 32 KiB (`agents-md-codex-limit`).
-2. Run `script/architecture-check`. A client in `api/` that imports Home Assistant moves that code into the
-   coordinator, and a constant it takes from `const.py` moves into `api/`; computation found in `coordinator/` or
-   `utils/` that needs no Home Assistant can move to `logic/` now or later.
-
 ## `readme-marketplace-page` — 2026-12-13
 
 **Check:** `awk 'NF { print; exit }' README.md | grep -q 'ha-marketplace:exclude-start'`
@@ -178,20 +162,6 @@ installs HACS into its development instance from `script/hooks/setup/setup.post.
    `my.home-assistant.io/redirect/marketplace_repository/`, never `hacs_repository`.
 3. In `AGENTS.md`, change the link `#publishing-through-hacs-here` to `#publishing-in-the-marketplace-here`; the
    section in `blueprint-release` was renamed.
-
-## `local-bootstrap-in-hook` — 2026-12-07
-
-**Check:** `! grep -q 'only reports a checkout that still' AGENTS.md && ! grep -qsE 'reports a checkout that still|tells the agent when the checkout still needs' docs/development/AI_AGENTS.md docs/development/LOCAL_SETUP.md`
-
-On a developer's own machine with mise or uv installed, the session-start hook now runs `script/setup/bootstrap` in
-the background for a checkout without a venv, such as each new worktree an agent opens, instead of only telling the
-agent to run it. The sync brings the hook; `AGENTS.md` and `docs/` are excluded from it:
-
-1. In `AGENTS.md` › _Outside the dev container_, replace the _On someone's own machine_ bullet with the blueprint's,
-   which tells the agent to say the setup runs and to wait for `.local/bootstrap.status`; `script/blueprint-update`
-   shows its wording.
-2. In `docs/development/AI_AGENTS.md` › _Session start_ and `docs/development/LOCAL_SETUP.md` › _With a coding agent_,
-   replace the text saying that such a checkout is only reported with the blueprint's.
 
 ## `blueprint-ha-floor` — 2026-12-06
 

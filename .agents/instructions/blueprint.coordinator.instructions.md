@@ -17,7 +17,7 @@ this file; what follows is only what this project adds. Running and reading the 
 - **Applies to** `custom_components/<domain>/coordinator/` and `custom_components/<domain>/api/`. An integration that
   fetches nothing has no `api/` package; the layering is unchanged.
 - Entities in the `<platform>/` packages read `coordinator.data`; only `coordinator/` calls `api/`.
-- `api/` imports nothing from `homeassistant` or the rest of the integration; `script/architecture-check` rejects it.
+- Keep new `api/` modules independent of Home Assistant and the rest of the integration; review their imports explicitly.
   What needs `hass` is the coordinator's job, and it hands the client the result: a URL from `get_url()`, a webhook
   ID. This overrides `haci.coordinator` where it places those helpers in the client.
 - An integration that computes from other entities or the clock fetches nothing: `update_interval=None`,

@@ -299,7 +299,7 @@ for build in builds:
 
 # ha_envs_is_root DIR — whether DIR holds environments: slots and versions, or the single venv of the old layout.
 ha_envs_is_root() {
-    [[ -d $1/versions || -d $1/slots || -f $1/pyvenv.cfg ]]
+    [[ ! -L $1 && (-d $1/versions || -d $1/slots || -f $1/pyvenv.cfg) ]]
 }
 
 # ha_envs_set_aside_root DIR — move a venv root out of the way under a free name, never delete it; prints the new name.
@@ -317,6 +317,10 @@ ha_envs_set_aside_root() {
 # older host bootstrap kept there instead holds environments for the host's OS; the host takes them back.
 ha_envs_set_aside_host_root() {
     local link="$1" aside
+    if [[ -L ${link%/*} ]]; then
+        log_error "Refusing to move an environment through a linked parent: $link"
+        return 1
+    fi
     [[ -d $link && ! -L $link ]] || return 0
     if ha_envs_is_root "$link"; then
         aside="$(ha_envs_set_aside_root "$link")" || return 1
@@ -332,8 +336,8 @@ ha_envs_set_aside_host_root() {
 # the dev container set aside; their venvs keep working, since they name .local/ha-venv, which leads to them again.
 ha_envs_link_host_root() {
     local link=.local/ha-venv root=.local/ha-venv-host old="" asides
-    if [[ -L $root ]]; then
-        log_error "Refusing a symlink at the host Home Assistant environment root: $root"
+    if [[ -L .local || -L $root ]]; then
+        log_error "Refusing a symlinked parent or host Home Assistant environment root: $root"
         return 1
     fi
     mkdir -p .local
@@ -369,6 +373,10 @@ ha_envs_migrate() {
     local root
     root="$(ha_venv_preferred_path)"
     [[ -f $root/pyvenv.cfg && ! -L $root/pyvenv.cfg ]] || return 0
+    if [[ -L ${root%/*} ]]; then
+        log_error "Refusing to migrate an environment through a linked parent: $root"
+        return 1
+    fi
     if [[ -L $root ]]; then
         if ! ha_venv_is_host || [[ $(readlink "$root") != ha-venv-host ]]; then
             log_error "Refusing to migrate an unexpected virtual-environment link: $root"

@@ -13,7 +13,7 @@ on it: periods, ratings, schedules, statistics. It exists only when the integrat
 what it fetched has none.
 
 - **No `homeassistant` import, no I/O.** No `hass`, no session, no file, no clock read: the current time is a
-  parameter. `script/architecture-check` rejects an import of Home Assistant or the rest of the integration.
+  parameter. Review imports to keep this package independent of Home Assistant and the rest of the integration.
 - Callers are `coordinator/` and `service_actions/`. Entities read the result through `coordinator.data`, never by
   calling into `logic/`.
 - With several sources, the model here is what every adapter in `coordinator/sources/` translates into
