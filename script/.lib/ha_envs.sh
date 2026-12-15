@@ -165,9 +165,10 @@ ha_envs_install() {
 # ha_envs_build VERSION — create versions/VERSION if needed and update its packages. A venv that never
 # completed is rebuilt from scratch; a complete one that fails to update is kept as it was.
 ha_envs_build() {
-    local version="$1" dir inputs running_version
-    dir="$(ha_venv_preferred_path)/versions/$1"
-    if [[ -L $dir || -L ${dir%/*} || -L ${dir%/*/*} || -L ${dir%/*/*/*} ]]; then
+    local version="$1" root dir inputs running_version
+    root="$(ha_venv_preferred_path)"
+    dir="$root/versions/$version"
+    if [[ -L $dir || -L $root/versions || -L $root || -L ${root%/*} || -L $root/python ]]; then
         log_error "Refusing to update linked Home Assistant environment storage: $dir"
         return 1
     fi

@@ -41,7 +41,7 @@ def test_a_link_held_as_a_plain_file_is_named_with_its_repair(
     (repository / "own-link").write_text("target", encoding="utf-8")
     record_as_link(repository, "own-link")
 
-    assert "rm -- own-link && git --literal-pathspecs checkout -- own-link" in _report(repository, system_path)
+    assert "checkout-index --force -- own-link" in _report(repository, system_path)
 
 
 @pytest.mark.unit
@@ -83,12 +83,14 @@ def test_the_repair_restores_a_path_with_a_space_and_an_umlaut(
     (repository / name).write_text("target", encoding="utf-8")
     record_as_link(repository, name)
 
+    nested = repository / "nested"
+    nested.mkdir()
+    (nested / name).write_text("nested content", encoding="utf-8")
     repair = _report(repository, system_path).split("first): ", 1)[1]
-    subprocess.run(
-        ["bash", "-c", repair], cwd=repository, env={"HOME": str(repository), "PATH": system_path}, check=True
-    )
+    subprocess.run(["bash", "-c", repair], cwd=nested, env={"HOME": str(repository), "PATH": system_path}, check=True)
 
     assert (repository / name).is_symlink()
+    assert (nested / name).read_text(encoding="utf-8") == "nested content"
 
 
 @pytest.mark.unit
