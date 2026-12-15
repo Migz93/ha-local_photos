@@ -232,6 +232,7 @@ def test_mise_pins_are_compared_within_their_table(synced: Path, path: str) -> N
         '[ tools . node ]\nversion = "24.0.0"\n\n[tools.uv]\nversion = "0.14.0"\n'
         '[ tools ]\nbun = { version = "1.3.0" }\n' + new_tool + _dry_run_task("24.23.0", "45.14.2")
     )
+    lowered += '\n[env]\n    PORT = "8000"\n'
     expected = (
         lowered.replace("24.0.0", "24.1.0")
         .replace("1.3.0", "1.4.0")
