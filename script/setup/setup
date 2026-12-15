@@ -89,6 +89,7 @@ ensure_workspace_binary_link "pyright"
 activate_venv
 
 "$SCRIPT_DIR/setup/seed-http-config"
+"$SCRIPT_DIR/setup/install-hacs" "${HA_INSTALL_HACS:-0}"
 
 run_hook "setup/setup" "post"
 

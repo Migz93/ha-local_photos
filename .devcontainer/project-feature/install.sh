@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 
 # .devcontainer/project-feature/install.sh: Install step of the project-owned devcontainer feature
 #

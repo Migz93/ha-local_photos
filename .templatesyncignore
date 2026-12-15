@@ -24,8 +24,10 @@ pyproject.toml
 
 # ── Runtime dependencies ──────────────────────────────────────
 # requirements.txt lists your integration's PyPI dependencies (synced with
-# manifest.json → requirements). This is user-owned content; requirements_dev.txt
-# and requirements_test.txt are blueprint-managed tooling and do get synced.
+# manifest.json → requirements). This is user-owned content. requirements_dev.txt
+# remains blueprint-managed tooling; requirements_test.txt is repository-owned
+# because its Home Assistant test baseline must match the supported minimum, and
+# is excluded in the supported-version policy section below.
 requirements.txt
 
 # ── Command-line tools ──────────────────────────────────────
@@ -55,6 +57,8 @@ LICENSE
 hacs.json
 CONTRIBUTING.md
 DEPENDENCIES.md
+docs/development/DECISIONS.md
+docs/development/decisions/
 
 # ── Blueprint-specific files ─────────────────────────────────
 # Only meaningful in the blueprint; initialization deletes them (see PRUNE_PATHS in
@@ -80,10 +84,9 @@ CLAUDE.md
 # Skills under .agents/skills/ use generic placeholders and ARE safely synced,
 # so you keep receiving blueprint improvements.
 #
-# Skills YOU add are never touched — the blueprint does not have them, so the
-# sync brings nothing that could replace them. No entry needed.
-# The exception is a name the blueprint retired: RETIRED_PATHS in script/prune-blueprint.
-# A blueprint file you edit without listing it here is reverted by the next sync.
+# Skills YOU add are never touched — template sync only overwrites files that
+# changed upstream, and a directory the blueprint does not have is not one of
+# them. No entry needed.
 #
 # To take ownership of a blueprint skill (your edits win, and you keep it
 # current yourself), or to switch one off, uncomment and adjust:
@@ -91,7 +94,7 @@ CLAUDE.md
 # .agents/skills/blueprint-tooling/
 # .agents/skills/blueprint-scaffold/
 #
-# See .agents/README.md → "Customizing in your own repository".
+# See .agents/skills/README.md → "Customizing in your own repository".
 
 # ── Project governance ────────────────────────────────────────
 # Shipped once with the blueprint, then owned by the integration maintainer.
@@ -141,6 +144,10 @@ docs/
 # add PAT secrets, or adjust PR settings as you see fit.
 .github/workflows/template-sync.yml
 
+# Repository-owned toolchain issue lifecycle.
+.github/workflows/toolchain-update-check.yml
+script/.lib/toolchain_notice.py
+
 # ── Lockfiles ────────────────────────────────────────────────
 # Manage your own lockfile to avoid noisy, conflict-prone PRs.
 # Run `uv lock` manually after updating requirements*.txt.
@@ -150,3 +157,39 @@ uv.lock
 # Issue templates are shipped once with the blueprint and then
 # maintained per-project. They don't need to be kept in sync.
 .github/ISSUE_TEMPLATE/
+
+# Repository-owned development, review and supported-version policy
+.yamllint.yml
+.pre-commit-config.yaml
+.gitignore
+.prettierignore
+CODEX.md
+GEMINI.md
+.github/copilot-instructions.md
+.coderabbit.yaml
+.devcontainer/devcontainer.json
+.devcontainer/devcontainer-lock.json
+.devcontainer/on-create.sh
+.devcontainer/post-start.sh
+.agents/hooks/pre-push-check.sh
+script/tests/test_agent_hooks.py
+.agents/hooks/session-start.sh
+script/tests/test_session_start.py
+script/push-gate
+script/tests/test_push_gate.py
+script/prune-blueprint
+script/tests/test_prune_blueprint.py
+requirements_test.txt
+.devcontainer/.env.local.example
+
+# Integration-owned policies, lifecycle, and architecture checks.
+.devcontainer/post-create.sh
+.github/dependabot.yml
+.github/renovate.json
+.github/rulesets/main.json
+.github/workflows/haci-rules.yml
+.github/workflows/pr-title.yml
+script/.lib/architecture_check.py
+script/.lib/git_hooks.sh
+script/setup/sync-hacs
+script/tests/test_git_hooks.py
