@@ -181,7 +181,7 @@ def test_a_renamed_package_is_neither_restored_nor_dropped(synced: Path) -> None
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("tools_key", ["tools", '"tools"', "tasks.build.tools"])
+@pytest.mark.parametrize("tools_key", ["tools", '"tools"', "tasks.build.tools", "tasks.build . tools"])
 def test_restores_pins_inside_inline_tool_tables(synced: Path, tools_key: str) -> None:
     """Restore nested tool versions while preserving task environment values."""
 
@@ -214,19 +214,28 @@ def test_restores_pins_inside_inline_tool_tables(synced: Path, tools_key: str) -
 @pytest.mark.parametrize("path", ["mise.devcontainer.toml", ".config/mise/conf.d/extra.toml"])
 def test_mise_pins_are_compared_within_their_table(synced: Path, path: str) -> None:
     """A tool the template adds elsewhere does not shift which pins of the same name are compared."""
-    base = '[tools.node]\nversion = "24.1.0"\n\n[tools.uv]\nversion = "0.14.0"\n' + _dry_run_task("24.24.0", "45.28.5")
+    base = (
+        '[tools.node]\nversion = "24.1.0"\n\n[tools.uv]\nversion = "0.14.0"\n'
+        '[tools]\nbun = { version = "1.4.0" }\n' + _dry_run_task("24.24.0", "45.28.5")
+    )
     _write(synced, {path: base})
     subprocess.run(["git", "add", "."], cwd=synced, check=True)
     subprocess.run(["git", "commit", "--quiet", "-m", "test: tables"], cwd=synced, check=True)
-    new_table = '[tools]\nnode = "22.0.0"\n\n'
-    lowered = '[tools.node]\nversion = "24.0.0"\n\n[tools.uv]\nversion = "0.14.0"\n' + _dry_run_task(
-        "24.23.0", "45.28.5"
+    new_tool = '\n[tasks.local-tools]\ntools = { node = "22.0.0" }\n'
+    lowered = (
+        '[ tools . node ]\nversion = "24.0.0"\n\n[tools.uv]\nversion = "0.14.0"\n'
+        '[ tools ]\nbun = { version = "1.3.0" }\n' + new_tool + _dry_run_task("24.23.0", "45.14.2")
     )
-    _write(synced, {path: new_table + lowered})
+    expected = (
+        lowered.replace("24.0.0", "24.1.0")
+        .replace("1.3.0", "1.4.0")
+        .replace(_dry_run_task("24.23.0", "45.14.2"), _dry_run_task("24.24.0", "45.28.5"))
+    )
+    _write(synced, {path: lowered})
 
     _guard(synced)
 
-    assert _read(synced, path) == new_table + base
+    assert _read(synced, path) == expected
 
 
 @pytest.mark.unit

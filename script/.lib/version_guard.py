@@ -19,7 +19,9 @@ import tomllib
 
 RENOVATE_CONFIG = Path(".github/renovate.json")
 
-TOML_KEY = r"""(?:"[^"\n]*"|'[^'\n]*'|[A-Za-z0-9_.:@/-])++"""
+TOML_QUOTED_KEY = r""""(?:\\.|[^"\\\n])*"|'[^'\n]*'"""
+TOML_KEY_PART = rf"(?:{TOML_QUOTED_KEY}|[A-Za-z0-9_:@/-]+)"
+TOML_KEY = rf"{TOML_KEY_PART}(?:[ \t]*\.[ \t]*{TOML_KEY_PART})*"
 
 # The managers Dependabot and Renovate both raise here, with Renovate's default file patterns. Each pattern names the
 # dependency (`key`), its version (`version`) and the text a restore replaces (`value`).
@@ -52,8 +54,8 @@ MANAGERS: dict[str, tuple[list[str], re.Pattern[str]]] = {
 PRE_RELEASE = re.compile(r"[-._]?(dev|a|alpha|b|beta|c|rc|pre|preview)[-._]?(\d*)", re.IGNORECASE)
 PRE_RELEASE_ORDER = {"dev": 0, "a": 1, "alpha": 1, "b": 2, "beta": 2, "c": 3, "rc": 3, "pre": 3, "preview": 3}
 
-TOML_STRING = re.compile(r""""[^"\n]*"|'[^'\n]*'""")
-TOML_TABLE = re.compile(r"^\[+(?P<table>[^\[\]\s].*?)\]+[ \t]*(?:#.*)?$", re.MULTILINE)
+TOML_STRING = re.compile(TOML_QUOTED_KEY)
+TOML_TABLE = re.compile(rf"^[ \t]*\[\[?[ \t]*(?P<table>{TOML_KEY})[ \t]*\]\]?[ \t]*(?:#.*)?$", re.MULTILINE)
 
 TOML_INLINE_OWNER = re.compile(rf"^[ \t]*(?P<key>{TOML_KEY})[ \t]*=")
 
@@ -183,10 +185,11 @@ def pins(text: str, reader: Reader) -> dict[str, list[Occurrence]]:
                 tool_path = table_path + toml_key_path(key)
                 if not mise_tools_table(tool_path[:-1]):
                     continue
-            key = key.replace('"', "").replace("'", "")
-            if key == "version" and table.startswith("tools."):
-                key = table.removeprefix("tools.").strip("\"'")
-            key = f"{table}\n{key}"
+            key_path = toml_key_path(key)
+            label = ".".join(key_path) if key_path else key
+            if key_path == ("version",) and mise_tools_table(table_path[:-1]):
+                label = table_path[-1]
+            key = f"{(table_path, key_path or (key,))!r}\n{label}"
         found.setdefault(key, []).append((match[version], match.span(value), match[value]))
     return found
 
