@@ -196,14 +196,17 @@ for name in sys.argv[1:]:
     try:
         with os.fdopen(os.open(name, flags), "rb") as handle:
             lock_stat = os.fstat(handle.fileno())
-            if not stat.S_ISREG(lock_stat.st_mode) or lock_stat.st_nlink != 1:
+            if not stat.S_ISREG(lock_stat.st_mode):
                 continue
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 sys.exit(0)
-    except OSError:
+    except FileNotFoundError:
         continue
+    except OSError:
+        # Maintenance cannot proceed unless this lock can be ruled out.
+        sys.exit(0)
 sys.exit(1)
 PY
 }

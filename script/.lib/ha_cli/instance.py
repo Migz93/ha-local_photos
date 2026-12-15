@@ -86,7 +86,7 @@ def run_state(lock_file: Path | None = None) -> RunState:
     try:
         with os.fdopen(os.open(lock_file, flags), "rb") as handle:
             lock_stat = os.fstat(handle.fileno())
-            if not stat.S_ISREG(lock_stat.st_mode) or lock_stat.st_nlink != 1:
+            if not stat.S_ISREG(lock_stat.st_mode):
                 return RunState(running=False)
             try:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -94,9 +94,13 @@ def run_state(lock_file: Path | None = None) -> RunState:
                 running = True
             else:
                 return RunState(running=False)
+            if lock_stat.st_nlink != 1:
+                return RunState(running=True)
             raw = handle.read().strip()
-    except OSError:
+    except FileNotFoundError:
         return RunState(running=running)
+    except OSError:
+        return RunState(running=True)
 
     if not raw:
         return RunState(running=True)

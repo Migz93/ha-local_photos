@@ -479,15 +479,19 @@ def test_inputs_hash_the_requirements_as_sha256sum_does(workdir: Path) -> None:
 
 
 @pytest.mark.unit
-def test_migrate_refuses_while_home_assistant_runs_from_the_old_venv(workdir: Path) -> None:
+@pytest.mark.parametrize("shared", [False, True])
+def test_migrate_refuses_while_home_assistant_runs_from_the_old_venv(workdir: Path, shared: bool) -> None:
     """The single venv of the old layout is not cleared under a running instance."""
     root = _root(workdir)
     (root / "bin").mkdir(parents=True)
     (root / "pyvenv.cfg").write_text("home = old\n", encoding="utf-8")
     (workdir / "config").mkdir()
 
-    with (workdir / "config" / ".ha_run.lock").open("a") as lock:
+    lock_path = workdir / "config" / ".ha_run.lock"
+    with lock_path.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if shared:
+            (workdir / "shared-lock").hardlink_to(lock_path)
         result = _bash(workdir, "ha_envs_migrate")
 
     assert result.returncode == 1
