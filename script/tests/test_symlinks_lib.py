@@ -55,13 +55,21 @@ def test_real_links_and_ordinary_files_are_not_reported(repository: Path, system
 
 
 @pytest.mark.unit
-def test_a_link_replaced_with_other_content_is_left_alone(
-    repository: Path, system_path: str, record_as_link: Callable[[Path, str], None]
+@pytest.mark.parametrize("linked_parent", [False, True])
+def test_symlink_repairs_leave_other_content_alone(
+    repository: Path, system_path: str, record_as_link: Callable[[Path, str], None], linked_parent: bool
 ) -> None:
-    """The repair deletes what it names, so a file somebody wrote there is not a placeholder."""
-    (repository / "own-link").write_text("target", encoding="utf-8")
-    record_as_link(repository, "own-link")
-    (repository / "own-link").write_text("my own notes", encoding="utf-8")
+    """Preserve edited placeholders and files exposed through linked directories."""
+    folder = repository / "folder"
+    folder.mkdir()
+    (folder / "own-link").write_text("target", encoding="utf-8")
+    record_as_link(repository, "folder/own-link")
+    if linked_parent:
+        other = repository / "other-folder"
+        folder.rename(other)
+        folder.symlink_to(other, target_is_directory=True)
+    else:
+        (folder / "own-link").write_text("my own notes", encoding="utf-8")
 
     assert _report(repository, system_path) == ""
 

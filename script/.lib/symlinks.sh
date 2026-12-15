@@ -11,12 +11,17 @@
 #   report_missing_symlinks   # from the repository root; prints nothing when every link is one, always returns 0
 
 report_missing_symlinks() {
-    local entry metadata mode blob stage link placeholders=()
+    local entry metadata mode blob stage link parent placeholders=()
     while IFS= read -r -d '' entry; do
         metadata=${entry%%$'\t'*}
         link=${entry#*$'\t'}
         IFS=' ' read -r mode blob stage <<<"$metadata"
         [[ $mode == 120000 && $stage == 0 ]] || continue
+        parent=$link
+        while [[ $parent == */* ]]; do
+            parent=${parent%/*}
+            [[ ! -L $parent ]] || continue 2
+        done
         if [[ -f $link && ! -L $link && $(git hash-object --no-filters -- "$link") == "$blob" ]]; then
             placeholders+=("$(printf '%q' "$link")")
         fi

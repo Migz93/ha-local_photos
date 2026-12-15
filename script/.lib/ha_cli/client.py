@@ -117,12 +117,23 @@ def read_token(url: str) -> tuple[str, bool]:
         return token.strip(), False
     if not _is_local(url):
         raise HaError(_REMOTE_NEEDS_TOKEN_HINT.format(url=display_origin(url)), EXIT_AUTH)
+    return _read_dev_token(), True
+
+
+def _read_dev_token() -> str:
+    if not is_unlinked_checkout_path(TOKEN_FILE):
+        raise HaError("The development token needs checkout-owned storage — set HA_TOKEN", EXIT_AUTH)
     if not TOKEN_FILE.is_file():
         raise HaError(_NO_TOKEN_HINT, EXIT_AUTH)
-    token = TOKEN_FILE.read_text(encoding="utf-8").strip()
+    try:
+        token = TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError) as err:
+        raise HaError(
+            "Cannot read the development token — set HA_TOKEN or recreate the local token", EXIT_AUTH
+        ) from err
     if not token:
         raise HaError(_NO_TOKEN_HINT, EXIT_AUTH)
-    return token, True
+    return token
 
 
 def _tcp_endpoint(address: tuple[str, int] | tuple[str, int, int, int]) -> tuple[str, int]:
@@ -271,8 +282,8 @@ class HaClient:
         if not self._seeded_token:
             return False
         try:
-            return self._token == TOKEN_FILE.read_text(encoding="utf-8").strip()
-        except OSError:
+            return self._token == _read_dev_token()
+        except HaError:
             return False
 
     async def __aenter__(self) -> Self:

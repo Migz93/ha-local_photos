@@ -16,6 +16,7 @@ def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ModuleType:
     module = importlib.import_module("ha_cli.client")
     token_file = tmp_path / "dev_access_token"
     token_file.write_text("seeded\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(module, "TOKEN_FILE", token_file)
     monkeypatch.delenv("HA_TOKEN", raising=False)
     return module
@@ -23,12 +24,25 @@ def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ModuleType:
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    "url",
-    ["http://127.0.0.1:8123", "http://localhost:8124", "http://LocalHost:8123", "http://[::1]:8123"],
+    ("url", "linked"),
+    [
+        ("http://127.0.0.1:8123", False),
+        ("http://localhost:8124", False),
+        ("http://LocalHost:8123", False),
+        ("http://[::1]:8123", False),
+        ("http://127.0.0.1:8123", True),
+    ],
 )
-def test_a_loopback_target_gets_the_seeded_token(client: ModuleType, url: str) -> None:
-    """The local instance needs no setup."""
-    assert client.read_token(url) == ("seeded", True)
+def test_a_loopback_target_requires_a_checkout_owned_seeded_token(client: ModuleType, url: str, linked: bool) -> None:
+    """Only an unlinked token in the checkout can be read implicitly."""
+    if linked:
+        original = client.TOKEN_FILE.with_name("separate-token")
+        client.TOKEN_FILE.rename(original)
+        client.TOKEN_FILE.symlink_to(original)
+        with pytest.raises(client.HaError, match="checkout-owned"):
+            client.read_token(url)
+    else:
+        assert client.read_token(url) == ("seeded", True)
 
 
 @pytest.mark.unit
