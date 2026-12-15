@@ -9,9 +9,11 @@ import asyncio
 from ipaddress import IPv6Address, ip_address
 import json
 import os
+import socket
 from typing import TYPE_CHECKING, Any, Self
 
 import aiohttp
+from aiohttp.abc import AbstractResolver, ResolveResult
 from yarl import URL
 
 from .instance import CONFIG_DIR, run_state
@@ -75,7 +77,7 @@ def default_url() -> str:
 def unreachable(url: str) -> HaError:
     """Explain a failed connection: script/develop only helps with an instance on this machine."""
     hint = _UNREACHABLE_HINT if _is_local(url) else _REMOTE_UNREACHABLE_HINT
-    return HaError(hint.format(url=url), EXIT_UNREACHABLE)
+    return HaError(hint.format(url=display_origin(url)), EXIT_UNREACHABLE)
 
 
 def rejected_token(url: str) -> HaError:
@@ -86,7 +88,7 @@ def rejected_token(url: str) -> HaError:
         hint = _BAD_TOKEN_HINT
     else:
         hint = _OTHER_INSTANCE_HINT
-    return HaError(hint.format(url=url), EXIT_AUTH)
+    return HaError(hint.format(url=display_origin(url)), EXIT_AUTH)
 
 
 def _parse_url(url: str) -> URL:
@@ -94,6 +96,14 @@ def _parse_url(url: str) -> URL:
         return URL(url)
     except ValueError as err:
         raise HaError("Invalid Home Assistant URL — check HA_URL or --url") from err
+
+
+def display_origin(url: str) -> str:
+    """Identify the endpoint without printing URL credentials, paths, or query values."""
+    target = _parse_url(url)
+    if target.raw_host and target.scheme in {"http", "https", "ws", "wss"}:
+        return str(target.origin())
+    return "the configured URL"
 
 
 def _is_local(url: str) -> bool:
@@ -106,7 +116,7 @@ def read_token(url: str) -> tuple[str, bool]:
     if token := os.environ.get("HA_TOKEN"):
         return token.strip(), False
     if not _is_local(url):
-        raise HaError(_REMOTE_NEEDS_TOKEN_HINT.format(url=url), EXIT_AUTH)
+        raise HaError(_REMOTE_NEEDS_TOKEN_HINT.format(url=display_origin(url)), EXIT_AUTH)
     if not TOKEN_FILE.is_file():
         raise HaError(_NO_TOKEN_HINT, EXIT_AUTH)
     token = TOKEN_FILE.read_text(encoding="utf-8").strip()
@@ -143,12 +153,37 @@ def _owns_connection(pid: int, start_time: float, peer: tuple[str, int], client:
         return False
 
 
+class _LocalResolver(AbstractResolver):
+    """Resolve localhost without DNS while preserving its name for HTTP and TLS."""
+
+    async def resolve(
+        self, host: str, port: int = 0, family: socket.AddressFamily = socket.AF_INET
+    ) -> list[ResolveResult]:
+        if host != "localhost":
+            raise OSError("Only localhost can use the development resolver")
+        return [
+            ResolveResult(
+                hostname=host,
+                host=address,
+                port=port,
+                family=address_family,
+                proto=socket.IPPROTO_TCP,
+                flags=socket.AI_NUMERICHOST,
+            )
+            for address_family, address in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1"))
+            if family in {socket.AF_UNSPEC, address_family}
+        ]
+
+    async def close(self) -> None:
+        """The resolver owns no external resources."""
+
+
 class _DevelopmentConnector(aiohttp.TCPConnector):
     """Authenticate only after the actual peer socket has been identified."""
 
     def __init__(self, request_timeout: float | None) -> None:
         """Use the selected CLI timeout for WebSocket establishment as well as REST."""
-        super().__init__()
+        super().__init__(resolver=_LocalResolver())
         self._request_timeout = request_timeout
 
     async def connect(
@@ -176,8 +211,8 @@ class _DevelopmentConnector(aiohttp.TCPConnector):
                 transport = connection.transport
                 peer_address = transport.get_extra_info("peername") if transport is not None else None
                 client_address = transport.get_extra_info("sockname") if transport is not None else None
-                if peer_address and client_address:
-                    peer = _tcp_endpoint(peer_address)
+                peer = _tcp_endpoint(peer_address) if peer_address else None
+                if peer is not None and client_address and ip_address(peer[0]).is_loopback:
                     client = _tcp_endpoint(client_address)
                     # A completed TCP handshake can still be waiting in the server's accept queue.
                     while not await asyncio.to_thread(
@@ -217,8 +252,6 @@ class HaClient:
         target = _parse_url(url)
         if target.scheme not in {"http", "https"} or not target.raw_host:
             raise HaError("Home Assistant URL needs an HTTP or HTTPS host — check HA_URL or --url")
-        if seeded_token and target.host == "localhost":
-            target = target.with_host("127.0.0.1")
         self.url = str(target).rstrip("/")
         self._token = token
         self._seeded_token = seeded_token
@@ -251,7 +284,7 @@ class HaClient:
         connector = None
         if self._seeded_token:
             if not _is_local(self.url):
-                raise HaError(_REMOTE_NEEDS_TOKEN_HINT.format(url=self.url), EXIT_AUTH)
+                raise HaError(_REMOTE_NEEDS_TOKEN_HINT.format(url=display_origin(self.url)), EXIT_AUTH)
             connector = _DevelopmentConnector(self._timeout.total)
             trace = aiohttp.TraceConfig()
             # Website redirects are normally followed before the WebSocket's auth message is sent.
@@ -316,7 +349,7 @@ class HaClient:
         except aiohttp.ClientConnectionError as err:
             raise unreachable(self.url) from err
         except TimeoutError as err:
-            raise HaError(f"timed out talking to {self.url}", EXIT_UNREACHABLE) from err
+            raise HaError(f"timed out talking to {display_origin(self.url)}", EXIT_UNREACHABLE) from err
 
     async def _connect_ws(self) -> aiohttp.ClientWebSocketResponse:
         """Open and authenticate a WebSocket connection, reusing an open one."""

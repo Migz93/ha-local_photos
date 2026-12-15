@@ -9,7 +9,7 @@ anyone their configuration.
 import os
 from typing import TYPE_CHECKING, Any
 
-from .client import HaError
+from .client import HaError, display_origin
 from .commands import ENTRY, report_change, resolve_entry
 from .instance import CONFIG_DIR
 from .output import emit_json, emit_table
@@ -45,7 +45,7 @@ async def require_deletable(client: HaClient, args: argparse.Namespace, what: st
         if config_dir and os.path.realpath(config_dir) == os.path.realpath(CONFIG_DIR):
             return
     raise HaError(
-        f"not deleting {what}: {client.url} is not known to be this checkout's development instance "
+        f"not deleting {what}: {display_origin(client.url)} is not known to be this checkout's development instance "
         "— pass --real-instance if you mean to delete it there"
     )
 

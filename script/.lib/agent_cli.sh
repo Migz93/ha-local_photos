@@ -235,8 +235,13 @@ _agent_codex_mcp_enabled() {
     local dir="$1" list
     shift
     list="$(cd "$dir" && _agent_bounded 30 "$AGENT_BIN" "$@" mcp list --json </dev/null)" || return 1
-    [[ -n "$list" ]] || return 1
-    jq -r 'if type == "array" then .[] | select(.enabled != false) | .name else error("not a list") end' <<<"$list"
+    jq -sr '
+        if length != 1 or (.[0] | type) != "array" then error("expected one MCP server list")
+        elif any(.[0][]; type != "object" or (.name | type) != "string" or .name == "") then
+            error("invalid MCP server entry")
+        else .[0][] | select(.enabled != false) | .name
+        end
+    ' <<<"$list"
 }
 
 # _agent_codex_no_mcp DIR: set the caller's codex_off to the options that leave Codex no MCP server, or fail.

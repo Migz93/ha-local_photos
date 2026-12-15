@@ -64,6 +64,7 @@ def test_ha_token_is_used_for_a_remote_target(client: ModuleType, monkeypatch: p
     ("ha_url", "argv", "expected_error"),
     [
         ("http://192.0.2.1:8123", ["states"], "set HA_TOKEN"),
+        ("http://sample-user:private-value@192.0.2.1:8123/hidden?token=private-value", ["states"], "set HA_TOKEN"),
         ("http://127.0.0.1:8123", ["--url", "http://192.0.2.1:8123", "states"], "set HA_TOKEN"),
         ("", ["states"], "URL is empty"),
         ("http://127.0.0.1:8123", ["--url", " ", "states"], "URL is empty"),
@@ -89,7 +90,9 @@ def test_the_command_checks_the_url_it_connects_to(
         monkeypatch.setenv("HA_TOKEN", "unused-for-invalid-url")
         expected_exit = client.EXIT_ERROR
     assert cli.main(argv) == expected_exit
-    assert expected_error in capsys.readouterr().err
+    stderr = capsys.readouterr().err
+    assert expected_error in stderr
+    assert "private-value" not in stderr
 
 
 @pytest.mark.unit

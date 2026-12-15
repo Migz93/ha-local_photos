@@ -11,7 +11,7 @@ integration. `--all` widens them to the whole instance.
 import json
 from typing import TYPE_CHECKING, Any
 
-from .client import EXIT_UNREACHABLE, TOKEN_FILE, HaError
+from .client import EXIT_UNREACHABLE, TOKEN_FILE, HaError, display_origin
 from .instance import CONFIG_DIR, develop_run, run_state
 from .output import emit_json, emit_pairs, emit_table
 
@@ -88,7 +88,7 @@ async def cmd_status(client: HaClient, args: argparse.Namespace) -> int:
         if args.json:
             emit_json({"reachable": False, "local_lock_held": local.running, "detail": str(err)})
         else:
-            print(f"not reachable at {client.url}")
+            print(f"not reachable at {display_origin(client.url)}")
             print(verdict)
         return EXIT_UNREACHABLE
 
@@ -100,7 +100,7 @@ async def cmd_status(client: HaClient, args: argparse.Namespace) -> int:
         return 0
     emit_pairs(
         {
-            "url": client.url,
+            "url": display_origin(client.url),
             "state": core.get("state"),
             "version": config.get("version"),
             "environment": run.get("slot") or "-",
