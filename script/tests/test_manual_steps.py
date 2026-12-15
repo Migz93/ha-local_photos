@@ -272,3 +272,4 @@ def test_the_workflow_is_scoped_to_the_sync_pull_request() -> None:
     assert "workflow_run:" not in workflow
     assert "chore/template_sync_" in workflow
     assert "github.event.pull_request.head.sha" in workflow
+    assert "if: needs.check.outputs.completed == 'true'" in workflow

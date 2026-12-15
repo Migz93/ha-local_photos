@@ -56,7 +56,7 @@ _OTHER_INSTANCE_HINT = (
     "./script/develop"
 )
 _REMOTE_UNREACHABLE_HINT = "Home Assistant is not reachable at {url} — check HA_URL or --url"
-_REMOTE_TOKEN_HINT = "{url} rejected the token — set HA_TOKEN to an access token of that instance"
+_EXPLICIT_TOKEN_HINT = "{url} rejected the token — check HA_TOKEN for the selected instance"
 
 
 class HaError(Exception):
@@ -80,10 +80,10 @@ def unreachable(url: str) -> HaError:
     return HaError(hint.format(url=display_origin(url)), EXIT_UNREACHABLE)
 
 
-def rejected_token(url: str) -> HaError:
-    """Explain a rejected token: a remote instance, a stale token, or another local instance that answered."""
-    if not _is_local(url):
-        hint = _REMOTE_TOKEN_HINT
+def rejected_token(url: str, *, seeded_token: bool) -> HaError:
+    """Suggest a remedy based on which credential was rejected."""
+    if not seeded_token:
+        hint = _EXPLICIT_TOKEN_HINT
     elif run_state().running:
         hint = _BAD_TOKEN_HINT
     else:
@@ -335,7 +335,7 @@ class HaClient:
             ) as response:
                 body = await response.text()
                 if response.status in (401, 403):
-                    raise rejected_token(self.url)
+                    raise rejected_token(self.url, seeded_token=self._seeded_token)
                 if response.status == 404:
                     raise HaError(f"not found: {path}", status=404)
                 if response.status >= 400:
@@ -367,7 +367,7 @@ class HaClient:
         result = await ws.receive_json()
         if result.get("type") != "auth_ok":
             await ws.close()
-            raise rejected_token(self.url)
+            raise rejected_token(self.url, seeded_token=self._seeded_token)
         self._ws = ws
         return ws
 

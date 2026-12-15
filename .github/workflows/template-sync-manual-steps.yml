@@ -50,6 +50,7 @@ jobs:
     outputs:
       open: ${{ steps.check.outputs.open }}
       unchecked: ${{ steps.check.outputs.unchecked }}
+      completed: ${{ steps.check.outputs.completed }}
     steps:
       - name: Checkout the sync branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,10 +68,12 @@ jobs:
           script/manual-steps --ci --ids > "${RUNNER_TEMP}/steps.txt"
           cat "${RUNNER_TEMP}/steps.txt"
           grep -E '^(open|unchecked)=[a-z0-9 -]*$' "${RUNNER_TEMP}/steps.txt" >> "${GITHUB_OUTPUT}"
+          echo "completed=true" >> "${GITHUB_OUTPUT}"
 
   comment:
     name: Comment the open steps
     needs: [find, check]
+    if: needs.check.outputs.completed == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     # Two events can report on one pull request at once; taking turns keeps it to one comment.

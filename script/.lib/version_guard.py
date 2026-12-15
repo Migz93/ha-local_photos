@@ -177,7 +177,7 @@ def guard(base: str, *, fix: bool) -> list[Restore]:
         if before is None:
             continue
         text = Path(path).read_text(encoding="utf-8")
-        replacements: set[tuple[tuple[int, int], str]] = set()
+        replacements: dict[tuple[int, int], tuple[str, Restore]] = {}
         for reader in applicable:
             kept = pins(before, reader)
             for key, occurrences in pins(text, reader).items():
@@ -185,15 +185,19 @@ def guard(base: str, *, fix: bool) -> list[Restore]:
                     occurrences, kept.get(key, []), strict=False
                 ):
                     if lower(version, old_version):
-                        restores.append(Restore(path, key.rpartition("\n")[2], version, old_version))
-                        replacements.add((span, old_value))
+                        restore = Restore(path, key.rpartition("\n")[2], version, old_version)
+                        replacements.setdefault(span, (old_value, restore))
+        untouched = len(text)
+        for start, end in sorted(replacements, reverse=True):
+            # Two readers can find one pin, one with the quotes and one without. Keep only the applied span.
+            if end > untouched:
+                continue
+            value, restore = replacements[start, end]
+            restores.append(restore)
+            if fix:
+                text = text[:start] + value + text[end:]
+            untouched = start
         if fix and replacements:
-            untouched = len(text)
-            for (start, end), value in sorted(replacements, reverse=True):
-                # Two readers can find one pin, one with the quotes and one without: the inner value is enough.
-                if end <= untouched:
-                    text = text[:start] + value + text[end:]
-                    untouched = start
             Path(path).write_text(text, encoding="utf-8")
     return list(dict.fromkeys(restores))
 
