@@ -458,4 +458,5 @@ def test_a_refresh_pulls_the_marketplace_and_updates_installed_plugins() -> None
     commands = agent_plugins.claude_commands(pin, LOCAL_MAJOR, installed, refresh=True)
     assert ["claude", "plugin", "marketplace", "update", MARKET] in commands
     assert ["claude", "plugin", "update", f"plan@{MARKET}", "--scope", "local"] in commands
-    assert len(agent_plugins.claude_commands(pin, LOCAL_MAJOR, installed)) == 1
+    retry = agent_plugins.claude_commands(pin, LOCAL_MAJOR, installed)
+    assert retry == [commands[0], *commands[2:]]

@@ -267,7 +267,8 @@ def claude_commands(pin: Pin, local: dict, installed: set[str], *, refresh: bool
             continue
         if plugin_id not in installed:
             commands.append(["claude", "plugin", "install", plugin_id, "--scope", "local"])
-        elif moved:
+        elif moved or MAJOR_TAG.fullmatch(pin.ref):
+            # A prior install can update the marketplace while a plugin update fails.
             commands.append(["claude", "plugin", "update", plugin_id, "--scope", "local"])
     return commands
 

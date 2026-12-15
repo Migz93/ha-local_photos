@@ -332,6 +332,10 @@ ha_envs_set_aside_host_root() {
 # the dev container set aside; their venvs keep working, since they name .local/ha-venv, which leads to them again.
 ha_envs_link_host_root() {
     local link=.local/ha-venv root=.local/ha-venv-host old="" asides
+    if [[ -L $root ]]; then
+        log_error "Refusing a symlink at the host Home Assistant environment root: $root"
+        return 1
+    fi
     mkdir -p .local
     if [[ -d $link && ! -L $link ]] && ha_envs_is_root "$link"; then
         if [[ -e $root ]]; then
@@ -365,6 +369,17 @@ ha_envs_migrate() {
     local root
     root="$(ha_venv_preferred_path)"
     [[ -f $root/pyvenv.cfg && ! -L $root/pyvenv.cfg ]] || return 0
+    if [[ -L $root ]]; then
+        if ! ha_venv_is_host || [[ $(readlink "$root") != ha-venv-host ]]; then
+            log_error "Refusing to migrate an unexpected virtual-environment link: $root"
+            return 1
+        fi
+        root="${root%/*}/ha-venv-host"
+        if [[ ! -d $root || -L $root ]]; then
+            log_error "Refusing to migrate a linked or missing host environment: $root"
+            return 1
+        fi
+    fi
     if ha_running; then
         log_error "Home Assistant is running from $root — stop it first, then run this again"
         return 1
@@ -374,7 +389,7 @@ ha_envs_migrate() {
         deactivate
     fi
     # The root can be a Docker volume mount point, which only lets its contents be deleted.
-    find -H "$root" -mindepth 1 -maxdepth 1 ! -name versions ! -name slots ! -name python ! -name .uv-cache \
+    find "$root" -mindepth 1 -maxdepth 1 ! -name versions ! -name slots ! -name python ! -name .uv-cache \
         -exec rm -rf {} +
     hash -r
 }
