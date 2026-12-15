@@ -67,8 +67,13 @@ jobs:
           fi
           script/manual-steps --ci --ids > "${RUNNER_TEMP}/steps.txt"
           cat "${RUNNER_TEMP}/steps.txt"
-          grep -E '^(open|unchecked)=[a-z0-9 -]*$' "${RUNNER_TEMP}/steps.txt" >> "${GITHUB_OUTPUT}"
-          echo "completed=true" >> "${GITHUB_OUTPUT}"
+          mapfile -t results < "${RUNNER_TEMP}/steps.txt"
+          if (( ${#results[@]} != 2 )) ||
+            [[ ! ${results[0]} =~ ^open=[a-z0-9\ -]*$ || ! ${results[1]} =~ ^unchecked=[a-z0-9\ -]*$ ]]; then
+            echo "::error::Expected one open list and one unchecked list"
+            exit 1
+          fi
+          printf '%s\n' "${results[@]}" 'completed=true' >> "${GITHUB_OUTPUT}"
 
   comment:
     name: Comment the open steps

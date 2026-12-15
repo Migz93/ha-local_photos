@@ -202,23 +202,46 @@ needs_workflow = pytest.mark.skipif(not WORKFLOW.is_file(), reason="the workflow
 
 
 @needs_workflow
-def test_the_check_job_leaves_an_uninitialised_copy_alone(tmp_path: Path, system_path: str) -> None:
-    """A copy that still has initialize.sh gets a skipped check, not a failed run."""
+@pytest.mark.parametrize(
+    ("report", "expected"),
+    [
+        pytest.param(None, 0, id="uninitialised"),
+        pytest.param("unchecked=\n", 1, id="missing-open"),
+        pytest.param("open=?,\nunchecked=\n", 1, id="malformed-open"),
+        pytest.param("open=\nunchecked=\n", 0, id="complete"),
+    ],
+)
+def test_the_check_job_only_publishes_complete_reports(
+    tmp_path: Path, system_path: str, report: str | None, expected: int
+) -> None:
+    """A skipped or incomplete check cannot clear an existing warning."""
     project = _project(tmp_path, _step("ran", "touch ran"))
-    (project / "script" / "manual-steps").chmod(0o755)
-    (project / "initialize.sh").touch()
-
+    command = project / "script" / "manual-steps"
+    command.chmod(0o755)
+    if report is None:
+        (project / "initialize.sh").touch()
+    else:
+        command.write_text(f"#!/usr/bin/env bash\ncat <<'REPORT'\n{report}REPORT\n", encoding="utf-8")
+    output = tmp_path / "output"
     result = subprocess.run(
         ["bash", "-eo", "pipefail", "-c", _job_script("check")],
         cwd=project,
         capture_output=True,
         text=True,
         check=False,
-        env={"PATH": system_path, "HOME": str(project)},
+        env={
+            "PATH": system_path,
+            "HOME": str(project),
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_OUTPUT": str(output),
+        },
     )
 
-    assert result.returncode == 0, result.stderr
-    assert "Nothing to check" in result.stdout
+    assert result.returncode == expected, result.stderr
+    if report is not None and expected == 0:
+        assert output.read_text(encoding="utf-8") == report + "completed=true\n"
+    else:
+        assert not output.exists()
 
 
 @needs_workflow
