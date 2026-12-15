@@ -180,16 +180,13 @@ def test_claude_respects_a_plugin_turned_off_locally() -> None:
 
 
 @pytest.mark.unit
-def test_claude_updates_installed_plugins_only_when_the_ref_moved() -> None:
-    """Installed plugins are left alone on a rerun and updated after a tag bump."""
+def test_claude_updates_installed_plugins_on_rerun() -> None:
+    """Rerunning setup retries plugin updates even after the marketplace already moved."""
     pin = agent_plugins.pins_from_settings(SETTINGS)[0]
     installed = {f"plan@{MARKET}", f"review@{MARKET}"}
-    same = {"extraKnownMarketplaces": {MARKET: {"source": {"ref": "v1.2.0"}}}}
-    older = {"extraKnownMarketplaces": {MARKET: {"source": {"ref": "v1.1.0"}}}}
-    assert len(agent_plugins.claude_commands(pin, same, installed)) == 1
-    assert ["claude", "plugin", "update", f"review@{MARKET}", "--scope", "local"] in agent_plugins.claude_commands(
-        pin, older, installed
-    )
+    local = {"extraKnownMarketplaces": {MARKET: {"source": {"source": "github", "ref": pin.ref}}}}
+    commands = agent_plugins.claude_commands(pin, local, installed)
+    assert ["claude", "plugin", "update", f"review@{MARKET}", "--scope", "local"] in commands
 
 
 @pytest.mark.unit

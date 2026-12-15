@@ -259,7 +259,6 @@ def claude_commands(pin: Pin, local: dict, installed: set[str], *, refresh: bool
     known = local.get("extraKnownMarketplaces", {}).get(pin.marketplace, {}).get("source", {})
     if known and known.get("source") != "github":
         return []
-    moved = refresh or (bool(known) and known.get("ref") != pin.ref)
     commands = [["claude", "plugin", "marketplace", "add", f"{pin.repo}@{pin.ref}", "--scope", "local"]]
     if refresh:
         commands.append(["claude", "plugin", "marketplace", "update", pin.marketplace])
@@ -269,7 +268,7 @@ def claude_commands(pin: Pin, local: dict, installed: set[str], *, refresh: bool
             continue
         if plugin_id not in installed:
             commands.append(["claude", "plugin", "install", plugin_id, "--scope", "local"])
-        elif moved or MAJOR_TAG.fullmatch(pin.ref):
+        else:
             # A prior install can update the marketplace while a plugin update fails.
             commands.append(["claude", "plugin", "update", plugin_id, "--scope", "local"])
     return commands
@@ -312,17 +311,31 @@ def install(pins: list[Pin]) -> bool:
     claude_ok = False
     if shutil.which("claude"):
         installed = _claude_installed()
-        failed = [
-            command
-            for pin in pins
-            for command in claude_commands(pin, _json(CLAUDE_LOCAL), installed, refresh=major_tag_moved(pin))
-            if _run(command) is not None
-        ]
+        local = _json(CLAUDE_LOCAL)
+        installed_pins = []
+        failed = 0
+        for pin in pins:
+            known = local.get("extraKnownMarketplaces", {}).get(pin.marketplace, {}).get("source", {})
+            if known and known.get("source") != "github":
+                print(f"· Claude Code: keeping the local source for {pin.marketplace}")
+                for plugin in pin.plugins:
+                    plugin_id = f"{plugin}@{pin.marketplace}"
+                    if local.get("enabledPlugins", {}).get(plugin_id) is not False and plugin_id not in installed:
+                        print(f"⚠ Claude Code: install {plugin_id} from its local source")
+                        failed += 1
+                continue
+            commands = claude_commands(pin, local, installed, refresh=major_tag_moved(pin))
+            command_failures = sum(_run(command) is not None for command in commands)
+            if command_failures:
+                failed += command_failures
+            else:
+                installed_pins.append(f"{pin.marketplace}@{pin.ref}")
         if failed:
-            print(f"⚠ Claude Code: {len(failed)} step(s) failed, see above; rerun script/setup/agent-plugins")
+            print(f"⚠ Claude Code: {failed} step(s) incomplete, see above")
         else:
             claude_ok = True
-            print("✓ Claude Code: " + ", ".join(f"{p.marketplace}@{p.ref}" for p in pins))
+            if installed_pins:
+                print("✓ Claude Code: " + ", ".join(installed_pins))
     else:
         print("· Claude Code: claude not on PATH, skipped")
     if shutil.which("codex") and CODEX_CONFIG.is_file():
