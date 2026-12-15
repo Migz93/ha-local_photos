@@ -66,10 +66,20 @@ def _active_development_port() -> int | None:
     if not isinstance(config_dir, str) or Path(config_dir).resolve() != CONFIG_DIR.resolve():
         return None
     state = run_state()
-    if not state.running or not isinstance(state.pid, int) or state.pid <= 1:
+    if not state.running or not isinstance(state.pid, int) or state.pid <= 1 or state.pid != recorded.get("pid"):
         return None
-    port = recorded.get("port", DEFAULT_PORT)
-    return port if isinstance(port, int) and 0 < port < 65536 else None
+    port = recorded.get("port")
+    if type(port) is not int or not 0 < port < 65536:
+        return None
+    try:
+        network = json.loads((CONFIG_DIR / ".storage" / "http").read_text(encoding="utf-8"))["data"]
+        stable = network.get("stable", network).get("server_port", DEFAULT_PORT)
+        pending = network.get("pending")
+        if pending and pending.get("error") is None and pending.get("server_port", DEFAULT_PORT) != port:
+            return None
+    except AttributeError, KeyError, OSError, TypeError, ValueError:
+        return None
+    return port if stable == port else None
 
 
 def default_url() -> str:

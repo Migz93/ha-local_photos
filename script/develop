@@ -159,13 +159,13 @@ fi
 mkdir -p .local
 jq -n --arg slot "$SLOT" --arg version "$HA_RUNNING_VERSION" --arg config_dir "$HA_CONFIG_DIR" \
     --arg started_by "$(ha_actor)" --arg started_at "$(date +%Y-%m-%dT%H:%M:%S%z)" \
-    --argjson port "$HTTP_PORT" --argjson debugpy_port "${DEBUGPY_PORT:-null}" \
-    '{slot: $slot, version: $version, config_dir: $config_dir, port: $port, debugpy_port: $debugpy_port,
+    --argjson pid "$$" --argjson port "$HTTP_PORT" --argjson debugpy_port "${DEBUGPY_PORT:-null}" \
+    '{slot: $slot, version: $version, config_dir: $config_dir, pid: $pid, port: $port, debugpy_port: $debugpy_port,
         started_by: $started_by, started_at: $started_at}' \
     >.local/ha-develop.json
 log_info "asyncio debug mode: enabled"
 log_separator
 echo ""
 
-# Start Home Assistant
-hass --config "${CONFIG_PATH}" --debug
+# Keep the recorded PID when handing off to Home Assistant.
+exec hass --config "${CONFIG_PATH}" --debug

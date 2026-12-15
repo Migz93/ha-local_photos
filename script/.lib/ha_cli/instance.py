@@ -19,6 +19,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import stat
 import subprocess
 from typing import TYPE_CHECKING, Any
 
@@ -60,7 +61,11 @@ def run_lock() -> Generator[bool]:
     same file, so holding it means Home Assistant cannot start underneath us,
     and failing to take it means Home Assistant is already running.
     """
-    with LOCK_FILE.open("a+", encoding="utf-8") as handle:
+    flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(LOCK_FILE, flags, 0o600), "r+", encoding="utf-8") as handle:
+        lock_stat = os.fstat(handle.fileno())
+        if not stat.S_ISREG(lock_stat.st_mode) or lock_stat.st_nlink != 1:
+            raise OSError(f"Home Assistant lock is not a regular unshared file: {LOCK_FILE}")
         try:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
