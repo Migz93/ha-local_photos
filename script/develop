@@ -156,7 +156,6 @@ jq -n --arg slot "$SLOT" --arg version "$HA_RUNNING_VERSION" --arg config_dir "$
         started_by: $started_by, started_at: $started_at}' \
     >.local/ha-develop.json
 log_info "asyncio debug mode: enabled"
-show_dev_login "$CONFIG_PATH"
 log_separator
 echo ""
 

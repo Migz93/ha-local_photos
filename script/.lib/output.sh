@@ -231,7 +231,6 @@ ha_running_slot() {
 }
 
 # Print who runs this script: an agent where the agent says so in its environment, the developer otherwise.
-# show_dev_login also relies on it to withhold a password, so a new agent marker belongs here.
 ha_actor() {
     if [[ -n ${AI_AGENT:-} ]]; then
         printf 'agent (%s)' "${AI_AGENT%%_*}"
@@ -240,15 +239,6 @@ ha_actor() {
     else
         printf 'developer'
     fi
-}
-
-# Show the UI login of the account seed-auth created in config directory $1, not into captured output (preview
-# servers, CI, pipes) and, best effort, not to an agent: agents are denied the password file.
-show_dev_login() {
-    local storage="$1/.storage" user
-    [[ -t 1 && $(ha_actor) == developer && -s $storage/dev_password ]] || return 0
-    user="$(jq -er '.data.users[0].username | select(length > 0)' "$storage/auth_provider.homeassistant" 2>/dev/null)" || return 0
-    log_info "UI login as first created: ${user} / $(<"$storage/dev_password")"
 }
 
 # Print the config directory of the active Home Assistant environment, relative to the repository root:

@@ -131,6 +131,13 @@ def http_port(config_dir: Path, *, fixed: bool) -> int:
     else:
         port = first_free(HTTP_PORT)
 
+    # A pending network change can still roll back. Leave both ports intact
+    # until Home Assistant confirms or rejects that change.
+    if trial is not None and stable.get("server_port", HTTP_PORT) != stored:
+        if port != stored:
+            raise PortError("Confirm or cancel the pending Home Assistant port change before overriding it.")
+        return port
+
     if port != stored:
         for slot in (stable, trial):
             if slot is not None:

@@ -200,3 +200,5 @@ script/setup/seed-http-config
 script/ha-version-sync
 script/tests/test_ha_version_sync.py
 .agents/hooks/remind-change-review.sh
+# Project dependency ownership and review policy.
+.agents/skills/blueprint-tooling/SKILL.md
