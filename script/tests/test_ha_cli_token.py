@@ -61,12 +61,13 @@ def test_ha_token_is_used_for_a_remote_target(client: ModuleType, monkeypatch: p
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ("ha_url", "argv"),
+    ("ha_url", "argv", "expected_error"),
     [
-        ("http://192.0.2.1:8123", ["states"]),
-        ("http://127.0.0.1:8123", ["--url", "http://192.0.2.1:8123", "states"]),
-        ("", ["states"]),
-        ("http://127.0.0.1:8123", ["--url", " ", "states"]),
+        ("http://192.0.2.1:8123", ["states"], "set HA_TOKEN"),
+        ("http://127.0.0.1:8123", ["--url", "http://192.0.2.1:8123", "states"], "set HA_TOKEN"),
+        ("", ["states"], "URL is empty"),
+        ("http://127.0.0.1:8123", ["--url", " ", "states"], "URL is empty"),
+        ("http://localhost:badport", ["states"], "Invalid Home Assistant URL"),
     ],
 )
 def test_the_command_checks_the_url_it_connects_to(
@@ -75,30 +76,32 @@ def test_the_command_checks_the_url_it_connects_to(
     capsys: pytest.CaptureFixture[str],
     ha_url: str,
     argv: list[str],
+    *,
+    expected_error: str,
 ) -> None:
-    """Both HA_URL and --url, which overrides it, end in the hint before anything is sent."""
+    """Validate the effective URL before sending a token."""
     monkeypatch.setenv("HA_URL", ha_url)
     cli = importlib.import_module("ha_cli.__main__")
 
-    if not ha_url or ("--url" in argv and not argv[1].strip()):
-        monkeypatch.setenv("HA_TOKEN", "unused-for-empty-url")
-        assert cli.main(argv) == client.EXIT_ERROR
-        assert "URL is empty" in capsys.readouterr().err
+    if expected_error == "set HA_TOKEN":
+        expected_exit = client.EXIT_AUTH
     else:
-        assert cli.main(argv) == client.EXIT_AUTH
-        assert "set HA_TOKEN" in capsys.readouterr().err
+        monkeypatch.setenv("HA_TOKEN", "unused-for-invalid-url")
+        expected_exit = client.EXIT_ERROR
+    assert cli.main(argv) == expected_exit
+    assert expected_error in capsys.readouterr().err
 
 
 @pytest.mark.unit
 def test_token_metadata_needs_no_token(
     client: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`script/ha token` only reads a local file, so a remote HA_URL does not block it."""
+    """`script/ha token` reads a local file, even with an invalid HA_URL."""
     commands = importlib.import_module("ha_cli.commands")
     meta = tmp_path / "meta.json"
     meta.write_text('{"expires": "soon"}', encoding="utf-8")
     monkeypatch.setattr(commands, "META_FILE", meta)
-    monkeypatch.setenv("HA_URL", "http://192.0.2.1:8123")
+    monkeypatch.setenv("HA_URL", "http://localhost:badport")
     cli = importlib.import_module("ha_cli.__main__")
 
     assert cli.main(["token"]) == client.EXIT_OK

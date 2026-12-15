@@ -182,12 +182,9 @@ def build_parser(domain: str) -> argparse.ArgumentParser:
 
 async def dispatch(args: argparse.Namespace) -> int:
     """Open a client and run the selected command."""
-    if args.func is commands.cmd_token:
-        token, seeded = "", False
-    else:
-        if not args.url.strip():
-            raise HaError("Home Assistant URL is empty — set HA_URL or use --url")
-        token, seeded = read_token(args.url)
+    if not args.url.strip():
+        raise HaError("Home Assistant URL is empty — set HA_URL or use --url")
+    token, seeded = read_token(args.url)
     async with HaClient(args.url, token, args.timeout, seeded_token=seeded) as client:
         return await args.func(client, args)
 
@@ -204,6 +201,8 @@ def main(argv: list[str] | None = None) -> int:
         os.execvp("script/setup/seed-auth", ["script/setup/seed-auth", flag])
 
     try:
+        if args.func is commands.cmd_token:
+            return commands.cmd_token()
         return asyncio.run(dispatch(args))
     except HaError as err:
         print(f"error: {err}", file=sys.stderr)

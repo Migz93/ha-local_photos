@@ -80,7 +80,7 @@ script/ha-version-sync   # align the pinned Home Assistant version across config
 script/setup/toolchain   # install the tools mise.toml pins (--install-mise: mise itself too) — run by bootstrap
 script/setup/agent-plugins # install the haci plugins at the tag .claude/settings.json pins (--check: the 3 agents agree)
 script/haci-vendor       # copy the haci rules of the release v1 points at into .agents/instructions/ (--check)
-script/setup/github      # apply the GitHub settings and .github/rulesets/ (--dry-run first; --built-on-topic: only with the developer's yes) — see REPOSITORY_SETUP.md
+script/setup/github      # apply approved GitHub settings and .github/rulesets/ (--dry-run first) — see REPOSITORY_SETUP.md
 script/secret-scan       # betterleaks over --staged changes (the commit hook), a --range, or --all of the history
 script/clean             # remove caches, logs, build artifacts
 script/prune-blueprint   # list (--apply: remove) blueprint-only leftovers; ignore them and project-owned paths in .templatesyncignore

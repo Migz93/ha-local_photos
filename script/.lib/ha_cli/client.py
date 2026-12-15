@@ -89,9 +89,16 @@ def rejected_token(url: str) -> HaError:
     return HaError(hint.format(url=url), EXIT_AUTH)
 
 
+def _parse_url(url: str) -> URL:
+    try:
+        return URL(url)
+    except ValueError as err:
+        raise HaError("Invalid Home Assistant URL — check HA_URL or --url") from err
+
+
 def _is_local(url: str) -> bool:
     # yarl is what aiohttp connects with; another parser could disagree with it about the host.
-    return URL(url).host in LOCAL_HOSTS
+    return _parse_url(url).host in LOCAL_HOSTS
 
 
 def read_token(url: str) -> tuple[str, bool]:
@@ -207,7 +214,9 @@ class HaClient:
 
     def __init__(self, url: str, token: str, timeout: float, *, seeded_token: bool = False) -> None:
         """Configure the client without opening any connection yet."""
-        target = URL(url)
+        target = _parse_url(url)
+        if target.scheme not in {"http", "https"} or not target.raw_host:
+            raise HaError("Home Assistant URL needs an HTTP or HTTPS host — check HA_URL or --url")
         if seeded_token and target.host == "localhost":
             target = target.with_host("127.0.0.1")
         self.url = str(target).rstrip("/")

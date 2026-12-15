@@ -421,9 +421,8 @@ async def cmd_setup_info(client: HaClient, args: argparse.Namespace) -> int:
     return 0
 
 
-async def cmd_token(client: HaClient, args: argparse.Namespace) -> int:
+def cmd_token() -> int:
     """Show the development token's metadata — never the token itself."""
-    del client, args
     if not META_FILE.is_file():
         raise HaError("no development token — run ./script/develop")
     emit_pairs(json.loads(META_FILE.read_text(encoding="utf-8")) | {"token_file": str(TOKEN_FILE)})
