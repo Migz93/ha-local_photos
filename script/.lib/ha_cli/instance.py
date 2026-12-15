@@ -135,9 +135,11 @@ def stop_development_instances(config_root: Path) -> None:
             continue
 
 
-def develop_run() -> dict[str, Any]:
-    """Return what script/develop recorded about the instance it last started: environment, version, ports, who."""
+def develop_run(pid: int | None = None) -> dict[str, Any]:
+    """Read the current process record, or the last launch record for diagnostics."""
+    path = DEVELOP_RUN if pid is None else CONFIG_DIR / ".ha-develop" / f"{pid}.json"
     try:
-        return json.loads(DEVELOP_RUN.read_text(encoding="utf-8"))
+        record = json.loads(path.read_text(encoding="utf-8"))
     except OSError, ValueError:
         return {}
+    return record if isinstance(record, dict) else {}

@@ -156,13 +156,30 @@ if [[ -n $DEBUGPY_PORT ]]; then
 elif grep -qE '^debugpy:' "$HA_CONFIG_DIR/configuration.yaml"; then
     log_info "debugpy: port from configuration.yaml; 'port: !env_var HA_DEBUGPY_PORT 5678' lets it move"
 fi
-mkdir -p .local
+# Use a per-process record so a competing startup cannot overwrite the running instance's endpoint.
+RUN_DIR="$CONFIG_PATH/.ha-develop"
+(
+    umask 077
+    mkdir -p .local "$RUN_DIR"
+)
+for record in "$RUN_DIR/"*.json; do
+    [[ -f $record ]] || continue
+    record_pid=${record##*/}
+    record_pid=${record_pid%.json}
+    if [[ $record_pid =~ ^[1-9][0-9]*$ ]] && ! kill -0 "$record_pid" 2>/dev/null; then
+        rm -f -- "$record"
+    fi
+done
+RUN_RECORD="$RUN_DIR/$$.json"
 jq -n --arg slot "$SLOT" --arg version "$HA_RUNNING_VERSION" --arg config_dir "$HA_CONFIG_DIR" \
     --arg started_by "$(ha_actor)" --arg started_at "$(date +%Y-%m-%dT%H:%M:%S%z)" \
     --argjson pid "$$" --argjson port "$HTTP_PORT" --argjson debugpy_port "${DEBUGPY_PORT:-null}" \
     '{slot: $slot, version: $version, config_dir: $config_dir, pid: $pid, port: $port, debugpy_port: $debugpy_port,
         started_by: $started_by, started_at: $started_at}' \
-    >.local/ha-develop.json
+    >"$RUN_RECORD"
+LAST_RUN=$(mktemp .local/.ha-develop.XXXXXX)
+cp -- "$RUN_RECORD" "$LAST_RUN"
+mv -f -- "$LAST_RUN" .local/ha-develop.json
 log_info "asyncio debug mode: enabled"
 log_separator
 echo ""

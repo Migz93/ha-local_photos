@@ -61,12 +61,14 @@ class HaError(Exception):
 
 def _active_development_port() -> int | None:
     """Return the recorded endpoint only while the matching configuration has a live instance."""
-    recorded = develop_run()
+    state = run_state()
+    if not state.running or not isinstance(state.pid, int) or state.pid <= 1:
+        return None
+    recorded = develop_run(state.pid)
     config_dir = recorded.get("config_dir")
     if not isinstance(config_dir, str) or Path(config_dir).resolve() != CONFIG_DIR.resolve():
         return None
-    state = run_state()
-    if not state.running or not isinstance(state.pid, int) or state.pid <= 1 or state.pid != recorded.get("pid"):
+    if state.pid != recorded.get("pid"):
         return None
     port = recorded.get("port")
     if type(port) is not int or not 0 < port < 65536:
