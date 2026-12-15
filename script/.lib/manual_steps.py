@@ -30,7 +30,6 @@ NEEDS_MORE_THAN_A_CHECKOUT = re.compile(
     r"(?<![\w./-])gh\s|script/(?:architecture-check|check|decisions|hassfest|lint|markdown|python|skills-check|spell"
     r"|test|type-check|yaml)"
 )
-RUNNER_VARIABLES = re.compile(r"^(?:ACTIONS_|GH_|GITHUB_|RUNNER_)")
 
 
 def steps(text: str) -> list[tuple[str, str]]:
@@ -83,7 +82,7 @@ def main(argv: list[str]) -> int:
         print("This is the blueprint or a copy not yet initialised; it has no manual steps.", file=sys.stderr)
         return 2
     ci = "--ci" in argv
-    env = {name: value for name, value in os.environ.items() if not (ci and RUNNER_VARIABLES.match(name))}
+    env = {"PATH": os.environ.get("PATH", os.defpath), "LC_ALL": "C"} if ci else os.environ.copy()
     declined = skipped()
     opened: list[str] = []
     unchecked: list[str] = []

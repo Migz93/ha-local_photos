@@ -75,7 +75,17 @@ def test_ci_leaves_what_needs_github_or_the_tools_unchecked(tmp_path: Path, syst
 
 def test_ci_keeps_tokens_and_command_files_from_the_checks(tmp_path: Path, system_path: str) -> None:
     """A check sees none of the variables a runner uses for credentials or for passing values to later steps."""
-    names = ("GH_TOKEN", "GITHUB_TOKEN", "GITHUB_OUTPUT", "GITHUB_ENV", "ACTIONS_RUNTIME_TOKEN", "RUNNER_TEMP")
+    names = (
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "GITHUB_OUTPUT",
+        "GITHUB_ENV",
+        "ACTIONS_RUNTIME_TOKEN",
+        "RUNNER_TEMP",
+        "TEMPLATE_SYNC_TARGET_PAT",
+        "PROJECT_CREDENTIAL",
+        "BASH_ENV",
+    )
     check = " && ".join(f'test -z "${name}"' for name in names)
     project = _project(tmp_path, _step("clean-environment", check))
 
