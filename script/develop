@@ -60,15 +60,23 @@ fi
 
 # Stop this checkout's own Home Assistant; its debugpy adapter process exits with it.
 log_header "Cleaning up existing processes"
-OWN_HASS="hass --config ${PWD}/(config|\.local/ha-config/)"
 STOPPED=false
-if pkill -f "$OWN_HASS"; then
+if ha_running; then
+    python3 - "$SCRIPT_DIR/.lib" "$(ha_extra_config_root)" <<'PYCODE' || die "Could not stop this checkout's Home Assistant"
+import sys
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+from ha_cli.instance import stop_development_instances
+
+stop_development_instances(Path(sys.argv[2]))
+PYCODE
     STOPPED=true
     for _ in {1..60}; do
-        pgrep -f "$OWN_HASS" >/dev/null || break
+        ha_running || break
         sleep 0.5
     done
-    if pgrep -f "$OWN_HASS" >/dev/null; then
+    if ha_running; then
         die "The running Home Assistant did not stop within 30 seconds"
     fi
     log_info "Stopped existing Home Assistant process"

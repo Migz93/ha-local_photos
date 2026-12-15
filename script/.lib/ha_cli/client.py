@@ -8,6 +8,7 @@ exit code the caller should use, so no command has to think about aiohttp.
 import asyncio
 import json
 import os
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
 import aiohttp
@@ -62,7 +63,13 @@ def default_url() -> str:
     """Return HA_URL, else the instance on the port script/develop recorded, else on 8123."""
     if url := os.environ.get("HA_URL"):
         return url
-    port = develop_run().get("port")
+    recorded = develop_run()
+    config_dir = recorded.get("config_dir")
+    port = (
+        recorded.get("port")
+        if isinstance(config_dir, str) and Path(config_dir).resolve() == CONFIG_DIR.resolve() and run_state().running
+        else None
+    )
     return f"http://127.0.0.1:{port if isinstance(port, int) else DEFAULT_PORT}"
 
 
@@ -100,6 +107,14 @@ def read_token(url: str) -> tuple[str, bool]:
     if not token:
         raise HaError(_NO_TOKEN_HINT, EXIT_AUTH)
     return token, True
+
+
+async def _require_running_dev_instance(
+    _session: aiohttp.ClientSession, _context: object, params: aiohttp.TraceRequestStartParams
+) -> None:
+    """Do not send an implicit local token after this checkout's instance has stopped."""
+    if not run_state().running:
+        raise unreachable(str(params.url))
 
 
 async def _reject_dev_token_redirect(
@@ -145,6 +160,7 @@ class HaClient:
             if not _is_local(self.url):
                 raise HaError(_REMOTE_NEEDS_TOKEN_HINT.format(url=self.url), EXIT_AUTH)
             trace = aiohttp.TraceConfig()
+            trace.on_request_start.append(_require_running_dev_instance)
             # Website redirects are normally followed before the WebSocket's auth message is sent.
             trace.on_request_redirect.append(_reject_dev_token_redirect)
             trace_configs.append(trace)

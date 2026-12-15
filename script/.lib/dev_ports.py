@@ -128,9 +128,7 @@ def http_port(config_dir: Path, *, fixed: bool) -> int:
         # Leave the trial and its fallback intact so Home Assistant can roll back.
         port = stored if is_free(stored) else exactly(stable_port, "The pending port is also in use.")
         if requested is not None and requested != port:
-            print(
-                "HA_PORT override deferred until Home Assistant resolves the pending network change.", file=sys.stderr
-            )
+            raise PortError("HA_PORT cannot be used until Home Assistant resolves the pending network change.")
         return port
 
     if requested is not None:

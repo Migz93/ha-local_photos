@@ -18,6 +18,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import signal
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -93,6 +94,22 @@ def run_state(lock_file: Path | None = None) -> RunState:
     except ValueError, KeyError, TypeError:
         return RunState(running=True)
     return RunState(running=True, pid=info.get("pid"), started=started)
+
+
+def stop_development_instances(config_root: Path) -> None:
+    """Signal only Home Assistant processes holding this checkout's configuration locks."""
+    for lock in (Path("config/.ha_run.lock"), *config_root.glob("*/.ha_run.lock")):
+        if lock.is_symlink() or lock.parent.is_symlink():
+            continue
+        state = run_state(lock)
+        if not state.running:
+            continue
+        if not isinstance(state.pid, int) or state.pid <= 1:
+            raise RuntimeError(f"Cannot identify the running Home Assistant for {lock.parent}")
+        try:
+            os.kill(state.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            continue
 
 
 def develop_run() -> dict[str, Any]:
