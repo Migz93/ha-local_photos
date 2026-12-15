@@ -6,6 +6,7 @@ exit code the caller should use, so no command has to think about aiohttp.
 """
 
 import asyncio
+from ipaddress import IPv6Address, ip_address
 import json
 import os
 from typing import TYPE_CHECKING, Any, Self
@@ -17,6 +18,9 @@ from .instance import CONFIG_DIR, run_state
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+
+    from aiohttp.connector import Connection
+    from aiohttp.tracing import Trace
 
 try:
     import psutil
@@ -104,38 +108,63 @@ def read_token(url: str) -> tuple[str, bool]:
     return token, True
 
 
-def _owns_local_listener(url: URL) -> bool:
-    """Check that this configuration's Home Assistant owns the selected listening socket."""
-    state = run_state()
-    host = url.host
-    port = url.port
-    if not state.running or state.pid is None or state.pid <= 1 or host not in ("127.0.0.1", "::1"):
-        return False
+def _tcp_endpoint(address: tuple[str, int] | tuple[str, int, int, int]) -> tuple[str, int]:
+    """Normalize IPv4-mapped addresses when comparing the two ends of one socket."""
+    ip = ip_address(address[0])
+    if isinstance(ip, IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return str(ip), address[1]
+
+
+def _owns_connection(pid: int, start_time: float, peer: tuple[str, int], client: tuple[str, int]) -> bool:
+    """Check the exact accepted connection, rather than the listening port."""
     if psutil is None:
         return False
     try:
-        process = psutil.Process(state.pid)
-        if state.started is None or process.create_time() > state.started.timestamp():
+        process = psutil.Process(pid)
+        if process.create_time() > start_time:
             return False
-        wildcard = "0.0.0.0" if host == "127.0.0.1" else "::"
         return any(
-            socket.status == psutil.CONN_LISTEN
-            and socket.laddr
-            and socket.laddr.port == port
-            and socket.laddr.ip in (host, wildcard)
-            for socket in process.net_connections(kind="tcp")
+            connection.status == psutil.CONN_ESTABLISHED
+            and connection.laddr
+            and connection.raddr
+            and _tcp_endpoint(connection.laddr) == peer
+            and _tcp_endpoint(connection.raddr) == client
+            for connection in process.net_connections(kind="tcp")
         )
     except OSError, psutil.Error:
         return False
 
 
-async def _require_local_listener(
-    _session: aiohttp.ClientSession, _context: object, params: aiohttp.TraceRequestStartParams
-) -> None:
-    """Send an implicit development token only to this checkout's listener."""
-    if not await asyncio.to_thread(_owns_local_listener, params.url):
+class _DevelopmentConnector(aiohttp.TCPConnector):
+    """Authenticate only after the actual peer socket has been identified."""
+
+    async def connect(
+        self, req: aiohttp.ClientRequest, traces: list[Trace], timeout: aiohttp.ClientTimeout
+    ) -> Connection:
+        """Verify the endpoint before aiohttp sends headers or WebSocket credentials."""
+        state = run_state()
+        if not state.running or state.pid is None or state.pid <= 1 or state.started is None:
+            raise unreachable(str(req.url))
+        connection = await super().connect(req, traces, timeout)
+        try:
+            transport = connection.transport
+            peer_address = transport.get_extra_info("peername") if transport is not None else None
+            client_address = transport.get_extra_info("sockname") if transport is not None else None
+            if peer_address and client_address:
+                peer = _tcp_endpoint(peer_address)
+                client = _tcp_endpoint(client_address)
+                # The server may not have accepted a newly established TCP connection yet.
+                for _ in range(5):
+                    if await asyncio.to_thread(_owns_connection, state.pid, state.started.timestamp(), peer, client):
+                        return connection
+                    await asyncio.sleep(0.02)
+        except BaseException:
+            connection.close()
+            raise
+        connection.close()
         raise HaError(
-            "Cannot verify the local development listener — start this checkout with ./script/develop or set HA_TOKEN",
+            "Cannot verify the connected Home Assistant process — start this checkout with ./script/develop or set HA_TOKEN",
             EXIT_AUTH,
         )
 
@@ -182,16 +211,17 @@ class HaClient:
         The timeout is applied per REST call instead.
         """
         trace_configs: list[aiohttp.TraceConfig] = []
+        connector = None
         if self._seeded_token:
             if not _is_local(self.url):
                 raise HaError(_REMOTE_NEEDS_TOKEN_HINT.format(url=self.url), EXIT_AUTH)
+            connector = _DevelopmentConnector()
             trace = aiohttp.TraceConfig()
-            trace.on_request_start.append(_require_local_listener)
             # Website redirects are normally followed before the WebSocket's auth message is sent.
             trace.on_request_redirect.append(_reject_dev_token_redirect)
             trace_configs.append(trace)
         self._session = aiohttp.ClientSession(
-            headers={"Authorization": f"Bearer {self._token}"}, trace_configs=trace_configs
+            headers={"Authorization": f"Bearer {self._token}"}, connector=connector, trace_configs=trace_configs
         )
         return self
 
