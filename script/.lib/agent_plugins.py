@@ -312,6 +312,8 @@ def install(pins: list[Pin]) -> bool:
     if shutil.which("claude"):
         installed = _claude_installed()
         retry = CLAUDE_RETRY.is_file()
+        CLAUDE_RETRY.parent.mkdir(parents=True, exist_ok=True)
+        CLAUDE_RETRY.touch()
         failed = [
             command
             for pin in pins
@@ -319,8 +321,6 @@ def install(pins: list[Pin]) -> bool:
             if _run(command) is not None
         ]
         if failed:
-            CLAUDE_RETRY.parent.mkdir(parents=True, exist_ok=True)
-            CLAUDE_RETRY.touch()
             print(f"⚠ Claude Code: {len(failed)} step(s) failed, see above; rerun script/setup/agent-plugins")
         else:
             CLAUDE_RETRY.unlink(missing_ok=True)
@@ -376,10 +376,15 @@ def main(argv: list[str]) -> int:
     """Check, then install unless ``--check`` was given; ``--moved`` only reports a local pin that fell behind."""
     pins = pins_from_settings(_json(CLAUDE_SETTINGS))
     if "--moved" in argv:
-        moved = moved_marketplaces(pins, _json(CLAUDE_LOCAL))
+        local = _json(CLAUDE_LOCAL)
+        moved = moved_marketplaces(pins, local)
         for name in moved:
             print(f"{CLAUDE_LOCAL} holds {name} at another release than {CLAUDE_SETTINGS} pins")
-        retry = bool(pins) and bool(shutil.which("claude")) and CLAUDE_RETRY.is_file()
+        known = local.get("extraKnownMarketplaces", {})
+        auto_sources = all(
+            known.get(pin.marketplace, {}).get("source", {}).get("source", "github") == "github" for pin in pins
+        )
+        retry = bool(pins) and auto_sources and bool(shutil.which("claude")) and CLAUDE_RETRY.is_file()
         if retry:
             print("Claude plugin setup did not finish; retrying the configured marketplace and plugins is needed")
         return 0 if moved or retry else 1
