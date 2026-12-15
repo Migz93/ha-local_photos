@@ -207,9 +207,14 @@ def test_script_ha_takes_ha_url_then_the_recorded_port_then_8123(
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("HA_URL", raising=False)
     client = importlib.import_module("ha_cli.client")
+    instance = importlib.import_module("ha_cli.instance")
+    config = tmp_path / "config"
+    monkeypatch.setattr(client, "CONFIG_DIR", config)
+    monkeypatch.setattr(instance, "CONFIG_DIR", config)
+    monkeypatch.setattr(instance, "LOCK_FILE", config / ".ha_run.lock")
     assert client.default_url() == "http://127.0.0.1:8123"
 
-    records = tmp_path / "config" / ".ha-develop"
+    records = config / ".ha-develop"
     records.mkdir(parents=True)
     record = records / "1234.json"
     record.write_text('{"config_dir": "config", "pid": 1234, "port": 8125}\n', encoding="utf-8")

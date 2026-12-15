@@ -31,6 +31,14 @@ source "$SCRIPT_DIR/.lib/output.sh"
 # shellcheck source=script/.lib/ha_envs.sh
 source "$SCRIPT_DIR/.lib/ha_envs.sh"
 
+# The wrapper holds the checkout's startup lock through Home Assistant's lock acquisition.
+# Activate here so the wrapper and any shutdown helper use the project's supported Python.
+activate_venv
+if [[ ${HA_DEVELOP_STARTUP_PARENT_PID:-} != "$PPID" ]]; then
+    exec python3 "$SCRIPT_DIR/.lib/develop_start.py" "$SCRIPT_DIR/develop" "$@"
+fi
+unset HA_DEVELOP_STARTUP_PARENT_PID
+
 ENV_SLOT=""
 USE_ARGS=()
 while [[ $# -gt 0 ]]; do

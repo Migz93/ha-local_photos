@@ -139,6 +139,10 @@ ha_venv_is_host() {
 }
 
 ha_venv_link_host() {
+    if [[ -e .local/ha-venv && ! -L .local/ha-venv ]]; then
+        log_error "Cannot link .local/ha-venv: an existing file or directory occupies that path"
+        return 1
+    fi
     ln -sfn ha-venv-host .local/ha-venv
 }
 
