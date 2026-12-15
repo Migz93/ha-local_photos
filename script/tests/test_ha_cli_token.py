@@ -28,7 +28,7 @@ def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ModuleType:
 )
 def test_a_loopback_target_gets_the_seeded_token(client: ModuleType, url: str) -> None:
     """The local instance needs no setup."""
-    assert client.read_token(url) == "seeded"
+    assert client.read_token(url) == ("seeded", True)
 
 
 @pytest.mark.unit
@@ -56,7 +56,7 @@ def test_ha_token_is_used_for_a_remote_target(client: ModuleType, monkeypatch: p
     """A token the developer names goes wherever they point."""
     monkeypatch.setenv("HA_TOKEN", " named ")
 
-    assert client.read_token("http://192.168.1.10:8123") == "named"
+    assert client.read_token("http://192.168.1.10:8123") == ("named", False)
 
 
 @pytest.mark.unit

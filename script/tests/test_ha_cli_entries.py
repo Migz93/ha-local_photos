@@ -28,7 +28,7 @@ class FakeHa:
         self.changes: list[tuple[str, Any]] = []
         self.flow_result: dict[str, Any] = {"type": "form", "flow_id": "f1", "handler": ["ours", "zone"]}
 
-    def __call__(self, *_args: object) -> Self:
+    def __call__(self, *_args: object, **_kwargs: object) -> Self:
         """Stand in for the HaClient constructor."""
         return self
 

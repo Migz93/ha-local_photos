@@ -88,10 +88,10 @@ def _is_local(url: str) -> bool:
     return URL(url).host in LOCAL_HOSTS
 
 
-def read_token(url: str) -> str:
-    """Return HA_TOKEN, else the seeded token if url points at this machine."""
+def read_token(url: str) -> tuple[str, bool]:
+    """Return the token and whether it was read from this checkout's token file."""
     if token := os.environ.get("HA_TOKEN"):
-        return token.strip()
+        return token.strip(), False
     if not _is_local(url):
         raise HaError(_REMOTE_NEEDS_TOKEN_HINT.format(url=url), EXIT_AUTH)
     if not TOKEN_FILE.is_file():
@@ -99,7 +99,7 @@ def read_token(url: str) -> str:
     token = TOKEN_FILE.read_text(encoding="utf-8").strip()
     if not token:
         raise HaError(_NO_TOKEN_HINT, EXIT_AUTH)
-    return token
+    return token, True
 
 
 async def _reject_dev_token_redirect(
@@ -115,10 +115,11 @@ async def _reject_dev_token_redirect(
 class HaClient:
     """REST and WebSocket access to one Home Assistant instance."""
 
-    def __init__(self, url: str, token: str, timeout: float) -> None:
+    def __init__(self, url: str, token: str, timeout: float, *, seeded_token: bool = False) -> None:
         """Configure the client without opening any connection yet."""
         self.url = url.rstrip("/")
         self._token = token
+        self._seeded_token = seeded_token
         self._timeout = aiohttp.ClientTimeout(total=timeout)
         self._session: aiohttp.ClientSession | None = None
         self._ws: aiohttp.ClientWebSocketResponse | None = None
@@ -140,7 +141,7 @@ class HaClient:
         The timeout is applied per REST call instead.
         """
         trace_configs: list[aiohttp.TraceConfig] = []
-        if self.uses_dev_token:
+        if self._seeded_token:
             if not _is_local(self.url):
                 raise HaError(_REMOTE_NEEDS_TOKEN_HINT.format(url=self.url), EXIT_AUTH)
             trace = aiohttp.TraceConfig()
