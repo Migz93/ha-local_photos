@@ -38,7 +38,6 @@ import tomllib
 
 CLAUDE_SETTINGS = Path(".claude/settings.json")
 CLAUDE_LOCAL = Path(".claude/settings.local.json")
-CLAUDE_RETRY = Path(".local/claude-plugin-update-pending")
 EXIT_CLAUDE_NOT_INSTALLED = 3
 # A tuple, not `except A, B:`: a cloud setup script runs this before mise installs Python 3.14.
 _LIST_FAILURES = (OSError, subprocess.TimeoutExpired, json.JSONDecodeError)
@@ -258,6 +257,8 @@ def claude_commands(pin: Pin, local: dict, installed: set[str], *, refresh: bool
     ``refresh`` is for a major tag that moved on: the ref is unchanged, so the marketplace is pulled before the update.
     """
     known = local.get("extraKnownMarketplaces", {}).get(pin.marketplace, {}).get("source", {})
+    if known and known.get("source") != "github":
+        return []
     moved = refresh or (bool(known) and known.get("ref") != pin.ref)
     commands = [["claude", "plugin", "marketplace", "add", f"{pin.repo}@{pin.ref}", "--scope", "local"]]
     if refresh:
@@ -311,19 +312,15 @@ def install(pins: list[Pin]) -> bool:
     claude_ok = False
     if shutil.which("claude"):
         installed = _claude_installed()
-        retry = CLAUDE_RETRY.is_file()
-        CLAUDE_RETRY.parent.mkdir(parents=True, exist_ok=True)
-        CLAUDE_RETRY.touch()
         failed = [
             command
             for pin in pins
-            for command in claude_commands(pin, _json(CLAUDE_LOCAL), installed, refresh=retry or major_tag_moved(pin))
+            for command in claude_commands(pin, _json(CLAUDE_LOCAL), installed, refresh=major_tag_moved(pin))
             if _run(command) is not None
         ]
         if failed:
             print(f"⚠ Claude Code: {len(failed)} step(s) failed, see above; rerun script/setup/agent-plugins")
         else:
-            CLAUDE_RETRY.unlink(missing_ok=True)
             claude_ok = True
             print("✓ Claude Code: " + ", ".join(f"{p.marketplace}@{p.ref}" for p in pins))
     else:
@@ -380,14 +377,7 @@ def main(argv: list[str]) -> int:
         moved = moved_marketplaces(pins, local)
         for name in moved:
             print(f"{CLAUDE_LOCAL} holds {name} at another release than {CLAUDE_SETTINGS} pins")
-        known = local.get("extraKnownMarketplaces", {})
-        auto_sources = all(
-            known.get(pin.marketplace, {}).get("source", {}).get("source", "github") == "github" for pin in pins
-        )
-        retry = bool(pins) and auto_sources and bool(shutil.which("claude")) and CLAUDE_RETRY.is_file()
-        if retry:
-            print("Claude plugin setup did not finish; retrying the configured marketplace and plugins is needed")
-        return 0 if moved or retry else 1
+        return 0 if moved else 1
     codex = codex_pins(tomllib.loads(CODEX_CONFIG.read_text(encoding="utf-8"))) if CODEX_CONFIG.is_file() else []
     copilot = pins_from_settings(_json(COPILOT_SETTINGS))
     opencode = opencode_pins(_json(OPENCODE_CONFIG), pins) if OPENCODE_CONFIG.is_file() else None
