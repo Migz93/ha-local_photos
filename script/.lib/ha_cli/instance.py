@@ -106,13 +106,28 @@ def run_state(lock_file: Path | None = None) -> RunState:
     return RunState(running=True, pid=info.get("pid"), started=started)
 
 
+def is_unlinked_checkout_path(path: Path) -> bool:
+    """Return whether a path is inside this checkout and crosses no symbolic link."""
+    checkout = Path.cwd()
+    absolute = path.absolute()
+    if not absolute.is_relative_to(checkout):
+        return False
+    for part in absolute.relative_to(checkout).parts:
+        if part == "..":
+            return False
+        checkout /= part
+        if checkout.is_symlink():
+            return False
+    return True
+
+
 def stop_development_instances(config_root: Path) -> None:
     """Signal only Home Assistant processes holding this checkout's configuration locks."""
     checkout = Path.cwd()
     default_config = checkout / "config"
     config_root = config_root.absolute()
     for root in (default_config, config_root):
-        if not root.is_relative_to(checkout) or root.resolve() != root:
+        if not is_unlinked_checkout_path(root):
             raise RuntimeError(f"Refusing to stop Home Assistant through a linked configuration root: {root}")
     for lock in (default_config / ".ha_run.lock", *config_root.glob("*/.ha_run.lock")):
         if lock.is_symlink() or lock.parent.is_symlink():

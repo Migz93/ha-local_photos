@@ -16,7 +16,7 @@ import aiohttp
 from aiohttp.abc import AbstractResolver, ResolveResult
 from yarl import URL
 
-from .instance import CONFIG_DIR, run_state
+from .instance import CONFIG_DIR, LOCK_FILE, is_unlinked_checkout_path, run_state
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -190,6 +190,8 @@ class _DevelopmentConnector(aiohttp.TCPConnector):
         self, req: aiohttp.ClientRequest, traces: list[Trace], timeout: aiohttp.ClientTimeout
     ) -> Connection:
         """Verify the endpoint before aiohttp sends headers or WebSocket credentials."""
+        if not is_unlinked_checkout_path(LOCK_FILE) or not is_unlinked_checkout_path(TOKEN_FILE):
+            raise HaError("The development connection needs checkout-owned configuration — set HA_TOKEN", EXIT_AUTH)
         state = run_state()
         if not state.running or state.pid is None or state.pid <= 1 or state.started is None:
             raise unreachable(str(req.url))

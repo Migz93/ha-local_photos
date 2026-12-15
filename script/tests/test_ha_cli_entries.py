@@ -95,12 +95,31 @@ def real(cli: ModuleType, monkeypatch: pytest.MonkeyPatch) -> FakeHa:
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(("config_dir", "dev_token"), [("config", False), ("other-slot", True)])
+@pytest.mark.parametrize(
+    ("config_dir", "dev_token", "link_area"),
+    [("config", False, None), ("other-slot", True, None), ("config", True, "config"), ("config", True, ".storage")],
+)
 def test_neither_the_path_nor_the_token_is_enough(
-    cli: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, config_dir: str, dev_token: bool
+    cli: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    config_dir: str,
+    dev_token: bool,
+    *,
+    link_area: str | None,
 ) -> None:
-    """Another container can share the path, another environment slot the token."""
-    instance = connect(cli, monkeypatch, tmp_path / config_dir, dev_token=dev_token)
+    """The path and the token must belong to the checkout without linked configuration or storage."""
+    path = tmp_path / config_dir
+    if link_area:
+        other = tmp_path / "other-checkout"
+        other.mkdir()
+        if link_area == "config":
+            path.symlink_to(other, target_is_directory=True)
+        else:
+            path.mkdir()
+            (path / ".storage").symlink_to(other, target_is_directory=True)
+        path = path.resolve()
+    instance = connect(cli, monkeypatch, path, dev_token=dev_token)
 
     assert cli.main(["delete"]) == 1
     assert instance.changes == []

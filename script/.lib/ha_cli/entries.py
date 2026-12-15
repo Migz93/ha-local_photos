@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from .client import HaError, display_origin
 from .commands import ENTRY, report_change, resolve_entry
-from .instance import CONFIG_DIR
+from .instance import CONFIG_DIR, is_unlinked_checkout_path
 from .output import emit_json, emit_table
 
 if TYPE_CHECKING:
@@ -40,9 +40,14 @@ async def require_deletable(client: HaClient, args: argparse.Namespace, what: st
     """
     if args.real_instance:
         return
-    if client.uses_dev_token:
+    token_path = CONFIG_DIR / ".storage" / "dev_access_token"
+    if is_unlinked_checkout_path(token_path) and client.uses_dev_token:
         config_dir = (await client.rest("GET", "/api/config")).get("config_dir")
-        if config_dir and os.path.realpath(config_dir) == os.path.realpath(CONFIG_DIR):
+        if (
+            config_dir
+            and os.path.realpath(config_dir) == os.fspath(CONFIG_DIR.absolute())
+            and is_unlinked_checkout_path(token_path)
+        ):
             return
     raise HaError(
         f"not deleting {what}: {display_origin(client.url)} is not known to be this checkout's development instance "

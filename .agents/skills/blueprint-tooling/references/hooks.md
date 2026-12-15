@@ -93,7 +93,6 @@ Rules:
 | `script/setup/reset`              | `script/hooks/setup/reset.pre.sh`            | `script/hooks/setup/reset.post.sh`            |
 | `script/setup/seed-auth`          | `script/hooks/setup/seed-auth.pre.sh`        | `script/hooks/setup/seed-auth.post.sh`        |
 | `script/setup/seed-http-config`   | `script/hooks/setup/seed-http-config.pre.sh` | `script/hooks/setup/seed-http-config.post.sh` |
-| `script/setup/seed-repairs`       | `script/hooks/setup/seed-repairs.pre.sh`     | `script/hooks/setup/seed-repairs.post.sh`     |
 | `script/setup/setup`              | — (calls bootstrap)                          | `script/hooks/setup/setup.post.sh`            |
 | `script/setup/sync-hacs`          | `script/hooks/setup/sync-hacs.pre.sh`        | `script/hooks/setup/sync-hacs.post.sh`        |
 | `.devcontainer/on-create.sh`      | `.devcontainer/hooks/on-create.pre.sh`       | `.devcontainer/hooks/on-create.post.sh`       |

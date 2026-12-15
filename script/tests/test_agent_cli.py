@@ -434,9 +434,16 @@ def test_the_directory_is_ignored_with_no_mise_on_path(tmp_path: Path) -> None:
     """A shim is a symlink to the mise binary, so it refuses an unknown config with no mise on PATH to find."""
     folder = _bin(tmp_path, "claude")
     (tmp_path / "repo").mkdir()
-    assert not shutil.which("mise", path=f"{folder}:/usr/bin:/bin")
+    timer = "timeout" if shutil.which("timeout") else "perl"
+    for name in ("basename", "cat", "dirname", "grep", "mktemp", "rm", "sed", "tr", timer):
+        executable = shutil.which(name)
+        assert executable is not None
+        (folder / name).symlink_to(executable)
+    assert not shutil.which("mise", path=str(folder))
 
-    result = _run(tmp_path, folder, "agent_resolve && agent_review repo prompt.md", STUB_SIGNED_IN="claude")
+    result = _run(
+        tmp_path, folder, "agent_resolve && agent_review repo prompt.md", PATH=str(folder), STUB_SIGNED_IN="claude"
+    )
 
     assert result.returncode == 0, result.stderr
     assert _ignored(result) == str(tmp_path / "repo")
