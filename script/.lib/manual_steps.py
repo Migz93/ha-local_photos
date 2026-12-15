@@ -5,19 +5,21 @@ Reads the list of the blueprint-update skill, runs the check of every step not l
 .agents/blueprint-update.json, and reports those whose check fails. The checks are shell commands taken from that
 Markdown file, so this executes whatever the file says.
 
-With --ci the checks run without the runner's tokens and command files in their environment, and a check that needs
+With --ci the checks use a temporary home and omit runner credentials and command files. A check that needs
 GitHub or this repository's development tools is reported as unchecked instead of run: without a token or an installed
 toolchain its result would say nothing about the repository.
 
 Invoked by script/manual-steps; not intended to be run directly.
 """
 
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 STEPS_FILE = Path(".agents/skills/blueprint-update/references/manual-steps.md")
 STATE_FILE = Path(".agents/blueprint-update.json")
@@ -82,20 +84,23 @@ def main(argv: list[str]) -> int:
         print("This is the blueprint or a copy not yet initialised; it has no manual steps.", file=sys.stderr)
         return 2
     ci = "--ci" in argv
-    env = {"PATH": os.environ.get("PATH", os.defpath), "LC_ALL": "C"} if ci else os.environ.copy()
     declined = skipped()
     opened: list[str] = []
     unchecked: list[str] = []
     # A repository that switched the blueprint-update skill off has no list.
     listed = STEPS_FILE.read_text(encoding="utf-8") if STEPS_FILE.is_file() else ""
-    for step, check in steps(listed):
-        if step in declined:
-            continue
-        result = None if ci and NEEDS_MORE_THAN_A_CHECKOUT.search(check) else passes(check, env)
-        if result is None:
-            unchecked.append(step)
-        elif not result:
-            opened.append(step)
+    with TemporaryDirectory(prefix="blueprint-manual-steps-") if ci else nullcontext() as home:
+        env = os.environ.copy()
+        if home is not None:
+            env = {"PATH": os.environ.get("PATH", os.defpath), "LC_ALL": "C", "HOME": home}
+        for step, check in steps(listed):
+            if step in declined:
+                continue
+            result = None if ci and NEEDS_MORE_THAN_A_CHECKOUT.search(check) else passes(check, env)
+            if result is None:
+                unchecked.append(step)
+            elif not result:
+                opened.append(step)
 
     if "--ids" in argv:
         print(f"open={' '.join(opened)}")

@@ -86,8 +86,11 @@ def test_ci_keeps_tokens_and_command_files_from_the_checks(tmp_path: Path, syste
         "PROJECT_CREDENTIAL",
         "BASH_ENV",
     )
-    check = " && ".join(f'test -z "${name}"' for name in names)
+    check = " && ".join(
+        ["set -u", 'test -d "$HOME"', 'test ! -e "$HOME/.runner-home"'] + [f'test -z "${{{name}:-}}"' for name in names]
+    )
     project = _project(tmp_path, _step("clean-environment", check))
+    (project / ".runner-home").touch()
 
     result = _run(project, system_path, "--ci", "--ids", **dict.fromkeys(names, "set"))
 
