@@ -269,7 +269,7 @@ path from the old marketplace skill: the ZIP asset, the draft release, the CI ga
 
 ## `haci-build-skills` — 2026-11-25
 
-**Check:** `for s in entity-platform service-action config-flow translations user-experience coordinator-debug; do test ! -e .agents/skills/ha-$s || exit 1; done && ! grep -qE 'skills/ha-(entity-platform|service-action|config-flow|translations|user-experience|coordinator-debug)/' AGENTS.md && grep -q 'blueprint-dev-instance' AGENTS.md && grep -q 'haci-entity-platform' AGENTS.md`
+**Check:** `for s in entity-platform service-action config-flow translations user-experience coordinator-debug; do test ! -e .agents/skills/ha-$s || exit 1; done && ! grep -qE 'skills/ha-(entity-platform|service-action|config-flow|translations|user-experience|coordinator-debug)/' AGENTS.md && ( (grep -Fq 'blueprint-dev-instance' AGENTS.md && grep -Fq 'haci-entity-platform' AGENTS.md) || (test -f .agents/instructions/haci.entities.instructions.md && grep -Fq 'haci.entities.instructions.md' AGENTS.md && grep -Fq 'haci.config-flow.instructions.md' AGENTS.md && grep -Fq 'haci-build@ha-custom-integration-skills' .claude/settings.json) )`
 
 The building skills are now the `haci-build` plugin: `haci-entity-platform`, `haci-service-action`,
 `haci-config-flow`, `haci-translations`, `haci-user-experience` and `haci-coordinator-debug`; in Claude Code they are
@@ -291,7 +291,7 @@ OpenCode now loads the plugins from the catalog URLs in `opencode.json`.
 
 ## `haci-quality-skills` — 2026-11-24
 
-**Check:** `test ! -e .agents/skills/ha-modern-apis && test ! -e .agents/skills/ha-breaking-changes && test ! -e .agents/skills/ha-quality-review && ! grep -qE 'skills/ha-(modern-apis|breaking-changes|quality-review)/' AGENTS.md && grep -q 'haci-breaking-changes' AGENTS.md`
+**Check:** `test ! -e .agents/skills/ha-modern-apis && test ! -e .agents/skills/ha-breaking-changes && test ! -e .agents/skills/ha-quality-review && ! grep -qE 'skills/ha-(modern-apis|breaking-changes|quality-review)/' AGENTS.md && (grep -Fq 'haci-breaking-changes' AGENTS.md || (test -f .agents/instructions/haci.repairs.instructions.md && grep -Fq 'haci.repairs.instructions.md' AGENTS.md) )`
 
 `ha-modern-apis`, `ha-breaking-changes` and `ha-quality-review` are now `haci-modern-apis`, `haci-breaking-changes`
 and `haci-quality-review` in the `haci-quality` plugin, next to `haci-testing`; in Claude Code they are
@@ -310,7 +310,7 @@ only this repository's additions. Bumping the Home Assistant version moved to `b
 
 ## `haci-testing` — 2026-11-23
 
-**Check:** `test ! -e .agents/skills/ha-testing && ! grep -q 'skills/ha-testing/' AGENTS.md && grep -q 'haci-testing' AGENTS.md`
+**Check:** `test ! -e .agents/skills/ha-testing && ! grep -q 'skills/ha-testing/' AGENTS.md && (grep -Fq 'haci-testing' AGENTS.md || (test -f .agents/instructions/haci.tests.instructions.md && grep -Fq 'haci.tests.instructions.md' AGENTS.md) )`
 
 The testing skill is now `haci-testing` in the `haci-quality` plugin, which the synced agent settings enable; in Claude
 Code it is `/haci-quality:haci-testing`. Its Home Assistant rules arrive as `.agents/instructions/haci.tests.instructions.md`,
