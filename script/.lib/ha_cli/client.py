@@ -18,6 +18,11 @@ from .instance import CONFIG_DIR, run_state
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
+try:
+    import psutil
+except ImportError:
+    psutil = None
+
 # Exit codes — see the module docstring of ha_cli/__main__.py.
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -99,6 +104,42 @@ def read_token(url: str) -> tuple[str, bool]:
     return token, True
 
 
+def _owns_local_listener(url: URL) -> bool:
+    """Check that this configuration's Home Assistant owns the selected listening socket."""
+    state = run_state()
+    host = url.host
+    port = url.port
+    if not state.running or state.pid is None or state.pid <= 1 or host not in ("127.0.0.1", "::1"):
+        return False
+    if psutil is None:
+        return False
+    try:
+        process = psutil.Process(state.pid)
+        if state.started is None or process.create_time() > state.started.timestamp():
+            return False
+        wildcard = "0.0.0.0" if host == "127.0.0.1" else "::"
+        return any(
+            socket.status == psutil.CONN_LISTEN
+            and socket.laddr
+            and socket.laddr.port == port
+            and socket.laddr.ip in (host, wildcard)
+            for socket in process.net_connections(kind="tcp")
+        )
+    except OSError, psutil.Error:
+        return False
+
+
+async def _require_local_listener(
+    _session: aiohttp.ClientSession, _context: object, params: aiohttp.TraceRequestStartParams
+) -> None:
+    """Send an implicit development token only to this checkout's listener."""
+    if not await asyncio.to_thread(_owns_local_listener, params.url):
+        raise HaError(
+            "Cannot verify the local development listener — start this checkout with ./script/develop or set HA_TOKEN",
+            EXIT_AUTH,
+        )
+
+
 async def _reject_dev_token_redirect(
     _session: aiohttp.ClientSession, _context: object, params: aiohttp.TraceRequestRedirectParams
 ) -> None:
@@ -114,7 +155,10 @@ class HaClient:
 
     def __init__(self, url: str, token: str, timeout: float, *, seeded_token: bool = False) -> None:
         """Configure the client without opening any connection yet."""
-        self.url = url.rstrip("/")
+        target = URL(url)
+        if seeded_token and target.host == "localhost":
+            target = target.with_host("127.0.0.1")
+        self.url = str(target).rstrip("/")
         self._token = token
         self._seeded_token = seeded_token
         self._timeout = aiohttp.ClientTimeout(total=timeout)
@@ -142,6 +186,7 @@ class HaClient:
             if not _is_local(self.url):
                 raise HaError(_REMOTE_NEEDS_TOKEN_HINT.format(url=self.url), EXIT_AUTH)
             trace = aiohttp.TraceConfig()
+            trace.on_request_start.append(_require_local_listener)
             # Website redirects are normally followed before the WebSocket's auth message is sent.
             trace.on_request_redirect.append(_reject_dev_token_redirect)
             trace_configs.append(trace)
