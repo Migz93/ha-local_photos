@@ -149,14 +149,14 @@ On a no, or for a private repository, record the step as skipped.
 
 ## `marketplace-only` — 2026-12-07
 
-**Check:** `! grep -qs '^HA_INSTALL_HACS=' .devcontainer/.env && ! grep -q '"hacs":' hacs.json && ! grep -qsE 'hacsbadge|hacs_repository|### Via HACS' README.md docs/user/GETTING_STARTED.md && ! grep -q 'publishing-through-hacs-here' AGENTS.md`
+**Check:** `! grep -q '"hacs":' hacs.json && ! grep -qsE 'hacsbadge|hacs_repository|### Via HACS' README.md docs/user/GETTING_STARTED.md && ! grep -q 'publishing-through-hacs-here' AGENTS.md`
 
-From Home Assistant 2026.11 the Marketplace is built in, so the blueprint no longer serves HACS before it. The sync
-removes the HACS install from `script/setup/setup`; these files are yours. A repository that stays below 2026.11
-(`HA_BLUEPRINT_FLOOR_ACCEPTED`) does step 3, records this step as skipped, and
-installs HACS into its development instance from `script/hooks/setup/setup.post.sh` where it needs it.
+The upstream blueprint targets the built-in Marketplace in Home Assistant 2026.11 and later. Apply these publishing
+changes only after the project owner approves a move away from HACS distribution. Keep the project's
+`HA_INSTALL_HACS` setting in `.devcontainer/.env`: it controls optional HACS installation and restoration in the
+disposable development instance.
 
-1. Remove the `"hacs"` key from `hacs.json`, and `HA_INSTALL_HACS` from `.devcontainer/.env`.
+1. Remove the `"hacs"` key from `hacs.json` if required for the approved publishing migration.
 2. In `README.md` and `docs/user/`, remove the HACS badge and the instructions for installing through HACS. Keep or
    add one sentence that an installation made through HACS earlier carries over to the Marketplace on its own. Link
    `my.home-assistant.io/redirect/marketplace_repository/`, never `hacs_repository`.

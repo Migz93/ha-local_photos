@@ -8,7 +8,7 @@ paths:
 
 # Logic Instructions
 
-`custom_components/<domain>/logic/` holds the data model the coordinator hands to the entities and every computation
+When approved under AGENTS.md, `custom_components/<domain>/logic/` holds the data model the coordinator hands to the entities and every computation
 on it: periods, ratings, schedules, statistics. It exists only when the integration computes something; one that shows
 what it fetched has none.
 
@@ -19,7 +19,7 @@ what it fetched has none.
 - With several sources, the model here is what every adapter in `coordinator/sources/` translates into
   ([`blueprint.coordinator`](blueprint.coordinator.instructions.md#several-sources)). A field only one source has is
   optional, not a reason for a source-specific model.
-- Classes need no class prefix here, and the modules import only each other, the standard library and declared
-  requirements, so the package can later move into a library unchanged.
+- Use the project class prefix for integration-specific classes. Modules import only each other, the standard library
+  and declared requirements.
 - Tests call the functions directly, without the `hass` fixture; a test that needs Home Assistant is testing the
   coordinator.

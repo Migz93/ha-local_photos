@@ -51,8 +51,8 @@ Split large modules (~200–400 lines per file):
 - `api/endpoints/` — grouped endpoints (if many)
 - `coordinator/sources/` — one adapter per source, once there are two or more (below)
 
-Computation that needs no Home Assistant goes to `logic/`, not into a coordinator module
-([`blueprint.logic`](blueprint.logic.instructions.md)).
+Keep Home Assistant-independent computation in the project's existing layout. Use a new `logic/` package only with
+the project approval required by AGENTS.md. See [`blueprint.logic`](blueprint.logic.instructions.md).
 
 ## Several sources
 
@@ -60,7 +60,7 @@ When the integration reads the same kind of data from two or more interchangeabl
 
 - Each raw client stays in `api/<source>/`, under the rules above, with its own exceptions deriving from the shared
   hierarchy.
-- One adapter per source in `coordinator/sources/<source>.py` translates that source into the `logic/` model and
+- One adapter per source in `coordinator/sources/<source>.py` translates that source into the shared data model and
   meets the `Protocol` in `coordinator/sources/base.py`. The adapter maps the client's exceptions; the coordinator
   turns them into `UpdateFailed` or `ConfigEntryAuthFailed` as it does for one source.
 - A config entry uses exactly one source. The coordinator calls only the protocol, never a client, and picks the
