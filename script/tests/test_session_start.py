@@ -254,15 +254,16 @@ def _pinned(repo: Path, local_ref: str) -> None:
 
 
 @pytest.mark.unit
-def test_a_local_pin_left_behind_is_brought_up_to_date(repository: Path, tmp_path: Path) -> None:
-    """After a pull that bumped the pin, the next session updates the plugins this checkout installed."""
+def test_a_local_pin_left_behind_is_reported(repository: Path, tmp_path: Path) -> None:
+    """A local session reports the stale pin and leaves plugin updates to the developer."""
     _make_venv(repository)
     _pinned(repository, "v1")
 
     result = _run(repository, tmp_path)
 
-    assert "at another release than .claude/settings.json pins" in result.stdout
-    _wait_for(_reads(repository / ".local" / "plugins-updated", "updated"))
+    assert "Run script/setup/agent-plugins to apply them." in result.stdout
+    time.sleep(0.5)
+    assert not (repository / ".local" / "plugins-updated").exists()
 
 
 @pytest.mark.unit
