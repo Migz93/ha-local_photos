@@ -269,6 +269,7 @@ class HaClient:
         self._token = token
         self._seeded_token = seeded_token
         self._timeout = aiohttp.ClientTimeout(total=timeout)
+        self._ws_timeout = timeout if timeout > 0 else None
         self._session: aiohttp.ClientSession | None = None
         self._ws: aiohttp.ClientWebSocketResponse | None = None
         self._ws_id = 0
@@ -369,9 +370,8 @@ class HaClient:
         if self._ws is not None and not self._ws.closed:
             return self._ws
         ws_url = f"{self.url.replace('http', 'ws', 1)}/api/websocket"
-        timeout = self._timeout.total
         try:
-            async with asyncio.timeout(timeout if timeout is not None and timeout > 0 else None):
+            async with asyncio.timeout(self._ws_timeout):
                 ws = await self.session.ws_connect(ws_url)
                 # auth_required -> auth -> auth_ok, per homeassistant/components/websocket_api/auth.py
                 await ws.receive_json()
@@ -393,15 +393,20 @@ class HaClient:
         ws = await self._connect_ws()
         self._ws_id += 1
         message_id = self._ws_id
-        await ws.send_json({"id": message_id, "type": command, **payload})
-        while True:
-            message = await ws.receive_json()
-            if message.get("id") != message_id or message.get("type") != "result":
-                continue
-            if not message.get("success"):
-                error = message.get("error", {})
-                raise HaError(f"{command}: {error.get('message', error)}")
-            return message.get("result")
+        try:
+            async with asyncio.timeout(self._ws_timeout):
+                await ws.send_json({"id": message_id, "type": command, **payload})
+                while True:
+                    message = await ws.receive_json()
+                    if message.get("id") != message_id or message.get("type") != "result":
+                        continue
+                    if not message.get("success"):
+                        error = message.get("error", {})
+                        raise HaError(f"{command}: {error.get('message', error)}")
+                    return message.get("result")
+        except TimeoutError as err:
+            await self.session.close()
+            raise HaError(f"timed out waiting for {command} at {display_origin(self.url)}", EXIT_UNREACHABLE) from err
 
     async def ws_events(self, command: str, seconds: float, **payload: Any) -> AsyncIterator[dict[str, Any]]:
         """Subscribe to a WebSocket stream and yield events until seconds elapse."""
