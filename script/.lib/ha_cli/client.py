@@ -8,13 +8,12 @@ exit code the caller should use, so no command has to think about aiohttp.
 import asyncio
 import json
 import os
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
 import aiohttp
 from yarl import URL
 
-from .instance import CONFIG_DIR, develop_run, run_state
+from .instance import CONFIG_DIR, run_state
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -26,7 +25,7 @@ EXIT_UNREACHABLE = 2
 EXIT_AUTH = 3
 
 TOKEN_FILE = CONFIG_DIR / ".storage" / "dev_access_token"
-DEFAULT_PORT = 8123
+DEFAULT_URL = "http://127.0.0.1:8123"
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 _UNREACHABLE_HINT = "Home Assistant is not reachable at {url} — start it with ./script/develop"
@@ -59,36 +58,9 @@ class HaError(Exception):
         self.status = status
 
 
-def _active_development_port() -> int | None:
-    """Return the recorded endpoint only while the matching configuration has a live instance."""
-    state = run_state()
-    if not state.running or not isinstance(state.pid, int) or state.pid <= 1:
-        return None
-    recorded = develop_run(state.pid)
-    config_dir = recorded.get("config_dir")
-    if not isinstance(config_dir, str) or Path(config_dir).resolve() != CONFIG_DIR.resolve():
-        return None
-    if state.pid != recorded.get("pid"):
-        return None
-    port = recorded.get("port")
-    if type(port) is not int or not 0 < port < 65536:
-        return None
-    try:
-        network = json.loads((CONFIG_DIR / ".storage" / "http").read_text(encoding="utf-8"))["data"]
-        stable = network.get("stable", network).get("server_port", DEFAULT_PORT)
-        pending = network.get("pending")
-        if pending and pending.get("error") is None and pending.get("server_port", DEFAULT_PORT) != port:
-            return None
-    except AttributeError, KeyError, OSError, TypeError, ValueError:
-        return None
-    return port if stable == port else None
-
-
 def default_url() -> str:
-    """Return HA_URL, else the running development endpoint, else the default address."""
-    if url := os.environ.get("HA_URL"):
-        return url
-    return f"http://127.0.0.1:{_active_development_port() or DEFAULT_PORT}"
+    """Return the configured URL or the normal local development endpoint."""
+    return os.environ.get("HA_URL") or DEFAULT_URL
 
 
 def unreachable(url: str) -> HaError:
@@ -125,19 +97,6 @@ def read_token(url: str) -> tuple[str, bool]:
     if not token:
         raise HaError(_NO_TOKEN_HINT, EXIT_AUTH)
     return token, True
-
-
-async def _require_running_dev_instance(
-    _session: aiohttp.ClientSession, _context: object, params: aiohttp.TraceRequestStartParams
-) -> None:
-    """Do not send an implicit local token after this checkout's instance has stopped."""
-    port = _active_development_port()
-    if port is None:
-        raise unreachable(str(params.url))
-    if params.url.host not in LOCAL_HOSTS or params.url.port != port:
-        raise HaError(
-            "The endpoint differs from this checkout's development instance — check HA_URL or set HA_TOKEN", EXIT_AUTH
-        )
 
 
 async def _reject_dev_token_redirect(
@@ -183,7 +142,6 @@ class HaClient:
             if not _is_local(self.url):
                 raise HaError(_REMOTE_NEEDS_TOKEN_HINT.format(url=self.url), EXIT_AUTH)
             trace = aiohttp.TraceConfig()
-            trace.on_request_start.append(_require_running_dev_instance)
             # Website redirects are normally followed before the WebSocket's auth message is sent.
             trace.on_request_redirect.append(_reject_dev_token_redirect)
             trace_configs.append(trace)

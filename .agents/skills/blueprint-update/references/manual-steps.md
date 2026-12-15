@@ -89,14 +89,6 @@ The README template showed action examples that do not work as written, and the 
 For an integration that still has the blueprint's `refresh_data`, copy its example, with `config_entry_id`, from the
 blueprint's `README.template.md`.
 
-## `codeql-port-probe-alert` — 2026-12-08
-
-**Check:** `open="$(gh api --paginate 'repos/{owner}/{repo}/code-scanning/alerts?state=open&per_page=100' --jq '.[] | select(.rule.id == "py/bind-socket-all-network-interfaces" and .most_recent_instance.location.path == "script/.lib/dev_ports.py") | .number')" && test -z "$open"`
-
-CodeQL reports `script/.lib/dev_ports.py` for binding all network interfaces. This is a false positive: the bind only
-tests whether a port is taken, and no inline comment closes the alert. Ask the developer, then dismiss it as
-"false positive" under Security > Code scanning. A repository without code scanning records the step as skipped.
-
 ## `sync-manual-steps-notice` — 2026-12-08
 
 **Check:** `test -f .github/workflows/template-sync-manual-steps.yml`
@@ -158,18 +150,6 @@ release's notes too. Add them only after a yes; otherwise record the step as ski
      </picture>
    </a>
    ```
-
-## `side-by-side-instances` — 2026-12-08
-
-**Check:** `! grep -q 'debugpy\.\*5678' AGENTS.md && { ! grep -qs '^debugpy:' config/configuration.yaml || grep -qs 'HA_DEBUGPY_PORT' config/configuration.yaml; }`
-
-`script/develop` now takes the next free port when 8123 or 5678 is taken, so several checkouts can run Home Assistant
-at once, and stops only its own instance. The sync brings the scripts; `config/` and `AGENTS.md` are excluded from it:
-
-1. Under `debugpy:` in `config/configuration.yaml`, add `port: !env_var HA_DEBUGPY_PORT 5678`. Without it debugpy
-   stays on 5678.
-2. In `AGENTS.md` › _Home Assistant test instance_, remove the force-restart line with `pkill`, which stops every
-   checkout's instance: `script/develop` alone restarts. `script/blueprint-update` shows the blueprint's wording.
 
 ## `built-on-topic` — 2026-12-08
 
