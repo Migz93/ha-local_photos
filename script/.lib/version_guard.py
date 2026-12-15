@@ -59,7 +59,7 @@ TOML_TABLE = re.compile(rf"^[ \t]*\[\[?[ \t]*(?P<table>{TOML_KEY})[ \t]*\]\]?[ \
 
 TOML_INLINE_OWNER = re.compile(rf"^[ \t]*(?P<key>{TOML_KEY})[ \t]*=")
 
-Occurrence = tuple[str, tuple[int, int], str]
+Occurrence = tuple[str, tuple[int, int], str, str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,7 +154,7 @@ def mise_tools_table(path: tuple[str, ...]) -> bool:
 
 def pins(text: str, reader: Reader) -> dict[str, list[Occurrence]]:
     """
-    Return every pin a reader finds, in file order: (version, span of the value, value).
+    Return each pin in file order: (version, span of the value, value, display name).
 
     Grouped per dependency; in TOML per table and dependency, so that one tool pinned in two tables is never compared
     across them. In a ``[tools.<name>]`` table the dependency of ``version`` is the table's name.
@@ -165,6 +165,7 @@ def pins(text: str, reader: Reader) -> dict[str, list[Occurrence]]:
     tables = list(TOML_TABLE.finditer(text)) if reader.toml else []
     for match in reader.pattern.finditer(text):
         key = reader.key or match["key" if "key" in groups else "depName"]
+        lookup, label = key, key
         if reader.toml:
             before = text[text.rfind("\n", 0, match.start()) + 1 : match.start()]
             unquoted = TOML_STRING.sub("", before)
@@ -172,25 +173,28 @@ def pins(text: str, reader: Reader) -> dict[str, list[Occurrence]]:
                 continue
             table = next((header["table"] for header in reversed(tables) if header.start() < match.start()), "")
             table_path = toml_key_path(table) if table else ()
+            key_path = toml_key_path(key) or (key,)
+            pin_path = table_path + key_path
             separator = text[match.start()]
             if separator in "{,":
                 # Only the first level of a tools inline table holds tool pins. Nested fields are tool options.
                 owner = TOML_INLINE_OWNER.match(before)
                 depth = unquoted.count("{") - unquoted.count("}")
-                if not owner or not mise_tools_table(table_path + toml_key_path(owner["key"])):
+                if not owner or depth != (1 if separator == "," else 0):
                     continue
-                if depth != (1 if separator == "," else 0):
+                tools_path = table_path + toml_key_path(owner["key"])
+                if not mise_tools_table(tools_path):
                     continue
-            elif match["tool_options"]:
-                tool_path = table_path + toml_key_path(key)
-                if not mise_tools_table(tool_path[:-1]):
-                    continue
-            key_path = toml_key_path(key)
-            label = ".".join(key_path) if key_path else key
-            if key_path == ("version",) and mise_tools_table(table_path[:-1]):
-                label = table_path[-1]
-            key = f"{(table_path, key_path or (key,))!r}\n{label}"
-        found.setdefault(key, []).append((match[version], match.span(value), match[value]))
+                pin_path = tools_path + key_path
+            elif match["tool_options"] and not mise_tools_table(pin_path[:-1]):
+                continue
+            label = ".".join(key_path)
+            if pin_path[-1] == "version" and mise_tools_table(pin_path[:-2]):
+                pin_path = pin_path[:-1]
+                if key_path == ("version",):
+                    label = pin_path[-1]
+            lookup = repr(pin_path)
+        found.setdefault(lookup, []).append((match[version], match.span(value), match[value], label))
     return found
 
 
@@ -222,11 +226,11 @@ def guard(base: str, *, fix: bool) -> list[Restore]:
         for reader in applicable:
             kept = pins(before, reader)
             for key, occurrences in pins(text, reader).items():
-                for (version, span, _), (old_version, _, old_value) in zip(
+                for (version, span, _, label), (old_version, _, old_value, _) in zip(
                     occurrences, kept.get(key, []), strict=False
                 ):
                     if lower(version, old_version):
-                        restore = Restore(path, key.rpartition("\n")[2], version, old_version)
+                        restore = Restore(path, label, version, old_version)
                         replacements.setdefault(span, (old_value, restore))
         untouched = len(text)
         for start, end in sorted(replacements, reverse=True):

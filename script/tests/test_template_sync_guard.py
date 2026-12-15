@@ -196,6 +196,11 @@ def test_restores_pins_inside_inline_tool_tables(synced: Path, tools_key: str) -
     base, _ = config("24.24.0", "45.28.5", "8123", "3")
     current, current_env = config("24.23.0", "45.14.2", "8000", "2")
     expected, _ = config("24.24.0", "45.28.5", "8000", "2")
+    if tools_key.startswith("tasks."):
+        other_task = 'tasks.check.tools = { node = "22.0.0" }\n'
+        base = other_task + base
+        current += other_task
+        expected += other_task
     _write(synced, {"mise.toml": base})
     subprocess.run(["git", "commit", "--quiet", "-am", "test: task environment"], cwd=synced, check=True)
     _write(synced, {"mise.toml": current})
