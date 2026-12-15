@@ -53,7 +53,7 @@ A repository that is content with the raised limit records the step as skipped.
 
 ## `pr-title-body-edit` — 2026-12-08
 
-**Check:** `! grep -qs 'changes\.title' .github/workflows/pr-title.yml`
+**Check:** `grep -qs 'changes\.title' .github/workflows/pr-title.yml; [ "$?" -eq 1 ]`
 
 Editing a pull request's description cancelled a running `PR title` check and skipped the new one, which counts as
 passed, so the title went unchecked. The fixed `pr-title.yml` reaches a repository through the sync only with
