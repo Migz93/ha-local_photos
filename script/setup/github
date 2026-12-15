@@ -73,13 +73,21 @@ info="$(gh api "repos/$repo")"
 private="$(jq -r .private <<<"$info")"
 log_header "GitHub settings for $repo ($([[ $private == "true" ]] && echo private || echo public))"
 
-# GitHub only replaces the whole list of topics, so stop before any change if the current one cannot be kept.
+# Validate the opt-in before applying settings and again against the current topic list before replacing it.
+check_topics() {
+    if ! jq -e 'type == "array" and all(.[]; type == "string")' <<<"$topics" >/dev/null; then
+        die "GitHub did not return the topics of $repo, so --built-on-topic cannot keep them"
+    fi
+    has_topic="$(jq --arg topic "$BUILT_ON_TOPIC" 'index($topic) != null' <<<"$topics")"
+    if [[ $has_topic == "false" && $(jq length <<<"$topics") -ge 20 ]]; then
+        die "$repo already has 20 topics, GitHub's maximum; remove one before --built-on-topic"
+    fi
+}
+
 topics="$(jq -c '.topics' <<<"$info")"
 has_topic="$(jq --arg topic "$BUILT_ON_TOPIC" 'index($topic) != null' <<<"$topics")"
-if [[ $add_topic -eq 1 && $has_topic == "false" ]]; then
-    [[ $topics != "null" ]] || die "GitHub did not return the topics of $repo, so --built-on-topic cannot keep them"
-    [[ $(jq length <<<"$topics") -lt 20 ]] ||
-        die "$repo already has 20 topics, GitHub's maximum; remove one before --built-on-topic"
+if [[ $add_topic -eq 1 ]]; then
+    check_topics
 fi
 
 log_step "Dependabot alerts"
@@ -130,6 +138,8 @@ if [[ $private != "true" ]] && gh api "repos/$repo/contents/.github/workflows/co
 fi
 
 if [[ $add_topic -eq 1 ]]; then
+    topics="$(gh api "repos/$repo/topics" --jq .names)" || die "Could not refresh the topics of $repo"
+    check_topics
     if [[ $has_topic == "true" ]]; then
         log_step "Topic $BUILT_ON_TOPIC is already set"
     else
@@ -156,6 +166,6 @@ if [[ ${renovate_active:-0} -eq 0 ]]; then
     log_step "Installed already but nothing from Renovate here yet? Check that the app's repository access includes it"
 fi
 if [[ $add_topic -eq 0 && $has_topic == "false" && $private != "true" && ! -f initialize.sh ]]; then
-    log_step "Optional: list it under the topic $BUILT_ON_TOPIC with script/setup/github --built-on-topic"
+    log_step "Optional: list it under the topic $BUILT_ON_TOPIC with gh repo edit $repo --add-topic $BUILT_ON_TOPIC"
 fi
 log_step "For workflow updates through the template sync, add a TEMPLATE_SYNC_TARGET_PAT secret (docs/development/CUSTOMIZATION.md)"
