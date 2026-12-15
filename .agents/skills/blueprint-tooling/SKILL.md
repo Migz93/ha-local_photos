@@ -211,7 +211,7 @@ Switching dependency ownership requires maintainer approval and coordinated chan
 ## Bumping the Home Assistant version
 
 ```bash
-script/ha-version-sync        # the pytest plugin not below hacs.json, .devcontainer/.env on its train, mise's Python enough
+script/ha-version-sync        # the pytest plugin and .devcontainer/.env must match the hacs.json release train; check mise's Python pin
 ```
 
 Then rebuild the container (or re-run `script/setup/bootstrap`), and:

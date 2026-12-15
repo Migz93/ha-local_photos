@@ -152,12 +152,25 @@ def _job_script(job: str) -> str:
 
 
 def _comment(
-    tmp_path: Path, system_path: str, opened: str, unchecked: str = "", existing: str = ""
+    tmp_path: Path,
+    system_path: str,
+    opened: str,
+    unchecked: str = "",
+    existing: str = "",
+    *,
+    current_sha: str = "reviewed",
 ) -> tuple[subprocess.CompletedProcess[str], str]:
     fake = tmp_path / "bin"
     fake.mkdir()
     (fake / "gh").write_text(
-        '#!/usr/bin/env bash\nif [[ "$*" == *--paginate* ]]; then echo "${EXISTING}"; else echo "$*" >>calls; fi\n',
+        "#!/usr/bin/env bash\n"
+        'if [[ "$*" == "api repos/me/mine/pulls/7 "* ]]; then\n'
+        '    printf "%s\n" "$CURRENT_SHA"\n'
+        'elif [[ "$*" == *--paginate* ]]; then\n'
+        '    printf "%s\n" "$EXISTING"\n'
+        "else\n"
+        '    echo "$*" >>calls\n'
+        "fi\n",
         encoding="utf-8",
     )
     (fake / "gh").chmod(0o755)
@@ -173,6 +186,8 @@ def _comment(
             "UNCHECKED": unchecked,
             "EXISTING": existing,
             "NUMBER": "7",
+            "SHA": "reviewed",
+            "CURRENT_SHA": current_sha,
             "GITHUB_REPOSITORY": "me/mine",
             "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
             "RUNNER_TEMP": str(tmp_path),
@@ -229,9 +244,12 @@ def test_an_earlier_comment_is_updated_not_repeated(tmp_path: Path, system_path:
 
 
 @needs_workflow
-def test_nothing_open_means_no_comment(tmp_path: Path, system_path: str) -> None:
-    """Unchecked steps alone are not worth a comment on every sync."""
-    result, calls = _comment(tmp_path, system_path, "", "built-on-topic")
+@pytest.mark.parametrize(("opened", "current_sha"), [("", "reviewed"), ("marketplace-only", "new-head")])
+def test_nothing_open_or_a_changed_head_means_no_comment(
+    tmp_path: Path, system_path: str, opened: str, current_sha: str
+) -> None:
+    """Skip comments for current checks with no open steps and for stale checks."""
+    result, calls = _comment(tmp_path, system_path, opened, "built-on-topic", current_sha=current_sha)
 
     assert result.returncode == 0, result.stderr
     assert calls == ""
@@ -247,10 +265,10 @@ def test_the_comment_job_refuses_anything_but_step_ids(tmp_path: Path, system_pa
 
 
 @needs_workflow
-@pytest.mark.skipif(not WORKFLOW.with_name("template-sync.yml").is_file(), reason="template sync is switched off")
-def test_the_workflow_follows_the_sync_workflow_by_its_name() -> None:
-    """workflow_run matches on the name, so renaming one side silently stops the comment."""
-    sync = WORKFLOW.with_name("template-sync.yml").read_text(encoding="utf-8")
-    name = next(line.removeprefix("name: ") for line in sync.splitlines() if line.startswith("name: "))
-
-    assert f'workflows: ["{name}"]' in WORKFLOW.read_text(encoding="utf-8")
+def test_the_workflow_is_scoped_to_the_sync_pull_request() -> None:
+    """The triggering PR branch and SHA identify which checks can be reported."""
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    assert "pull_request:" in workflow
+    assert "workflow_run:" not in workflow
+    assert "chore/template_sync_" in workflow
+    assert "github.event.pull_request.head.sha" in workflow

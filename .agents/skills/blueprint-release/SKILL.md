@@ -192,7 +192,7 @@ repository provides it.
   carries the My links `marketplace_repository` and `config_flow_start` — keep their parameters in step with a
   repository rename. `tests/test_readme_markers.py` holds every exclude marker to its end.
 - **Raising `hacs.json` → `homeassistant`**: the minimum environment follows it; `script/ha-version-sync` fails while
-  the test pin in `requirements_test.txt` is older
+  the test pin in `requirements_test.txt` is on a different release train
   ([`blueprint-tooling`](../blueprint-tooling/SKILL.md#bumping-the-home-assistant-version)).
 
 ## Pre-release checklist

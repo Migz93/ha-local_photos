@@ -24,9 +24,9 @@ MANAGERS: dict[str, tuple[list[str], re.Pattern[str]]] = {
     "mise": (
         [r"(^|/)\.?mise\.toml$", r"(^|/)\.?mise/config\.toml$"],
         # A key starts its line or follows the brace or comma of an inline table; its version is the string itself
-        # or the `version` entry of a table, `key = { version = "1" }`.
+        # or the `version` entry of a table, `key = { version = "1" }`. Key tokens do not consume the separator.
         re.compile(
-            r"""(?:^|[{,])[ \t]*(?P<key>(?:"[^"\n]*"|'[^'\n]*'|[A-Za-z0-9_.:@/-])+)[ \t]*=[ \t]*"""
+            r"""(?:^|[{,])[ \t]*(?P<key>(?:"[^"\n]*"|'[^'\n]*'|[A-Za-z0-9_.:@/-])++)[ \t]*=[ \t]*"""
             r"""(?:\{[^{}\n]*?\bversion[ \t]*=[ \t]*)?(?P<value>"(?P<version>\d[^"\n]*)")""",
             re.MULTILINE,
         ),
