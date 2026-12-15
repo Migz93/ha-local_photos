@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # script/seed-auth: Mint a long-lived access token for the development CLI
 #
@@ -66,6 +66,12 @@ fi
 
 activate_venv
 
+if ! PYTHONPATH="$SCRIPT_DIR/../.lib" python3 -c \
+    'from ha_cli.instance import CONFIG_DIR, is_unlinked_checkout_path
+raise SystemExit(not is_unlinked_checkout_path(CONFIG_DIR / ".storage"))'; then
+    die "Refusing to seed authentication through linked or external configuration"
+fi
+
 set +e
 message=$(python3 "$SCRIPT_DIR/../.lib/seed_auth.py" "$@")
 status=$?
@@ -87,7 +93,7 @@ case "$status" in
 12)
     log_warning "Development token skipped - $message"
     log_step "A token written now would be discarded when Home Assistant next saves its auth store"
-    log_step "Stop it first: pkill -f \"hass --config\""
+    log_step "Stop this instance with Ctrl-C in the terminal where script/develop is running."
     ;;
 14)
     log_info "$message"

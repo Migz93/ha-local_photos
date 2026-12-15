@@ -11,8 +11,17 @@ RENOVATE_CONFIG = Path(__file__).parents[2] / ".github" / "renovate.json"
 SHA_OLD = "a" * 40
 SHA_NEW = "b" * 40
 
+
+def _dry_run_task(node: str, renovate: str) -> str:
+    """A mise task that brings its own tools in an inline table, as the blueprint's mise.toml writes it."""
+    excludes = 'trust_policy_excludes = ["@yarnpkg/libzip@3.2.2"]'
+    tools = f'node = "{node}", "npm:renovate" = {{ version = "{renovate}", {excludes} }}'
+    return f"\n[tasks.renovate-dry-run]\ntools = {{ {tools} }}\n"
+
+
 BASE = {
-    "mise.toml": 'min_version = "2026.10.22"\n\n[tools]\npython = "3.14.9"\nuv = "0.14.0"\n',
+    "mise.toml": 'min_version = "2026.10.22"\n\n[tools]\npython = "3.14.9"\nuv = "0.14.0"\n'
+    + _dry_run_task("24.24.0", "45.28.5"),
     "requirements_test.txt": "pytest-homeassistant==2026.11.4\n",
     "package.json": '{\n  "devDependencies": {\n    "prettier": "3.9.0",\n    "pyright": "1.1.408"\n  }\n}\n',
     ".devcontainer/devcontainer.json": (
@@ -28,7 +37,8 @@ BASE = {
 }
 
 SYNCED = {
-    "mise.toml": 'min_version = "2026.10.1"\n\n[tools]\npython = "3.14.9"\nuv = "0.13.7"\nfd = "10.5.0"\n',
+    "mise.toml": 'min_version = "2026.10.1"\n\n[tools]\npython = "3.14.9"\nuv = "0.13.7"\nfd = "10.5.0"\n'
+    + _dry_run_task("24.23.0", "45.14.2"),
     "requirements_test.txt": "pytest-homeassistant==2026.11.2\n",
     "package.json": '{\n  "devDependencies": {\n    "prettier": "3.8.2",\n    "pyright": "1.1.409"\n  }\n}\n',
     ".devcontainer/devcontainer.json": (
@@ -84,7 +94,8 @@ def test_restores_every_lowered_pin(synced: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     mise = _read(synced, "mise.toml")
-    assert 'min_version = "2026.10.22"' in mise
+    # Two readers find min_version; restoring both would leave a stray quote behind.
+    assert mise.startswith('min_version = "2026.10.22"\n')
     assert 'uv = "0.14.0"' in mise
     assert 'fd = "10.5.0"' in mise
     assert "==2026.11.4" in _read(synced, "requirements_test.txt")
@@ -167,3 +178,99 @@ def test_a_renamed_package_is_neither_restored_nor_dropped(synced: Path) -> None
     _guard(synced)
 
     assert _read(synced, "requirements_test.txt") == "pytest-homeassistant==2026.11.2\n"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("tools_key", ["tools", '"tools"', "tasks.build.tools", "tasks.build . tools"])
+def test_restores_pins_inside_inline_tool_tables(synced: Path, tools_key: str) -> None:
+    """Restore nested tool versions while preserving task environment values."""
+
+    def config(node: str, renovate: str, port: str, version: str) -> tuple[str, str]:
+        dotted = tools_key.startswith("tasks.")
+        header = "" if dotted else "[tasks.build]\n"
+        env_key = "tasks.build.env" if dotted else "env"
+        tools = _dry_run_task(node, renovate).split("tools = ", 1)[1]
+        env = f'{env_key} = {{ PORT = "{port}", version = "{version}" }}\n'
+        return f"{header}{tools_key} = {tools}{env}", env
+
+    base, _ = config("24.24.0", "45.28.5", "8123", "3")
+    current, current_env = config("24.23.0", "45.14.2", "8000", "2")
+    expected, _ = config("24.24.0", "45.28.5", "8000", "2")
+    if tools_key.startswith("tasks."):
+        other_task = 'tasks.check.tools = { node = "22.0.0" }\n'
+        base = other_task + base
+        current += other_task
+        expected += other_task
+    _write(synced, {"mise.toml": base})
+    subprocess.run(["git", "commit", "--quiet", "-am", "test: task environment"], cwd=synced, check=True)
+    _write(synced, {"mise.toml": current})
+
+    result = _guard(synced)
+
+    mise = _read(synced, "mise.toml")
+    assert mise == expected
+    assert current_env in mise
+    assert "| `PORT` |" not in result.stdout
+    assert "| `mise.toml` | `node` | 24.23.0 | 24.24.0 |" in result.stdout
+    assert "| `mise.toml` | `npm:renovate` | 45.14.2 | 45.28.5 |" in result.stdout
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("path", ["mise.devcontainer.toml", ".config/mise/conf.d/extra.toml"])
+def test_mise_pins_are_compared_within_their_table(synced: Path, path: str) -> None:
+    """A tool the template adds elsewhere does not shift which pins of the same name are compared."""
+    base = (
+        '[tools.node]\nversion = "24.1.0"\n\n[tools.uv]\nversion = "0.14.0"\n'
+        '[tools]\nbun = { version = "1.4.0" }\n' + _dry_run_task("24.24.0", "45.28.5")
+    )
+    base += '\n[env]\n    PORT = "8123"\n'
+    _write(synced, {path: base})
+    subprocess.run(["git", "add", "."], cwd=synced, check=True)
+    subprocess.run(["git", "commit", "--quiet", "-m", "test: tables"], cwd=synced, check=True)
+    new_tool = '\n[tasks.local-tools]\ntools = { node = "22.0.0" }\n'
+    lowered = (
+        '[ tools . node ]\nversion = "24.0.0"\n\n[tools.uv]\nversion = "0.14.0"\n'
+        '[ tools ]\nbun = { version = "1.3.0" }\n' + new_tool + _dry_run_task("24.23.0", "45.14.2")
+    )
+    lowered += '\n[env]\n    PORT = "8000"\n'
+    expected = (
+        lowered.replace("24.0.0", "24.1.0")
+        .replace("1.3.0", "1.4.0")
+        .replace(_dry_run_task("24.23.0", "45.14.2"), _dry_run_task("24.24.0", "45.28.5"))
+    )
+    _write(synced, {path: lowered})
+
+    _guard(synced)
+
+    assert _read(synced, path) == expected
+
+
+@pytest.mark.unit
+def test_a_commented_example_is_not_a_pin(synced: Path) -> None:
+    """An inline table in a comment does not shift which pins are compared."""
+    header = "[tasks.renovate-dry-run]\n"
+    commented = SYNCED["mise.toml"].replace(header, header + '# e.g. tools = { node = "20.0.0" }\n')
+    _write(synced, {"mise.toml": commented})
+
+    _guard(synced)
+
+    assert '\ntools = { node = "24.24.0"' in _read(synced, "mise.toml")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("key", "name", "header"),
+    [
+        ("'npm:prettier'", "npm:prettier", "[tools]\n"),
+        ('tools."npm:prettier"', "tools.npm:prettier", ""),
+    ],
+)
+def test_restores_a_pin_under_a_quoted_key(synced: Path, key: str, name: str, header: str) -> None:
+    """Recognize a quoted tool key in its table or a dotted declaration of that tool."""
+    _write(synced, {"mise.toml": f'{header}{key} = "3.9.0"\n'})
+    subprocess.run(["git", "commit", "--quiet", "-am", "test: quoted key"], cwd=synced, check=True)
+    _write(synced, {**SYNCED, "mise.toml": f'{header}{key} = "3.8.2"\n'})
+    result = _guard(synced)
+
+    assert _read(synced, "mise.toml") == f'{header}{key} = "3.9.0"\n'
+    assert f"| `mise.toml` | `{name}` | 3.8.2 | 3.9.0 |" in result.stdout

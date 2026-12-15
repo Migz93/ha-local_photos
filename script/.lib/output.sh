@@ -1,7 +1,21 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Output formatting library for consistent script styling
 # Source this file in your scripts with: source "$(dirname "$0")/../.lib/output.sh"
 # shellcheck disable=SC2034  # All variables in this library are used by sourcing scripts
+
+if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))); then
+    printf 'These scripts need bash 4.4 or newer; %s is %s.\n' "$BASH" "$BASH_VERSION" >&2
+    printf 'On macOS: brew install bash, and make sure /opt/homebrew/bin comes before /bin in PATH.\n' >&2
+    exit 1
+fi
+
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*)
+    printf 'These scripts do not run natively on Windows. Open the repository in WSL2 or the dev container\n' >&2
+    printf '(docs/development/LOCAL_SETUP.md).\n' >&2
+    exit 1
+    ;;
+esac
 
 readonly RED='\033[0;31m'
 readonly GREEN='\033[0;32m'
@@ -125,6 +139,35 @@ ha_venv_preferred_path() {
     fi
 }
 
+# Print the address a browser opens for Home Assistant on port $1. Never an IP address.
+ha_ui_url() {
+    if [[ -n ${CODESPACES:-} && -n ${CODESPACE_NAME:-} && -n ${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-} ]]; then
+        printf 'https://%s-%s.%s' "$CODESPACE_NAME" "$1" "$GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN"
+    else
+        printf 'http://localhost:%s' "$1"
+    fi
+}
+
+# Print what to check when that address does not answer for port $1, or nothing on a local machine.
+ha_ui_hint() {
+    if [[ -n ${CODESPACES:-} ]]; then
+        printf 'If it does not answer, open port %s from the Ports view' "$1"
+    elif [[ -n ${SSH_CONNECTION:-} ]]; then
+        printf 'Over SSH this needs port %s forwarded, by SSH or by VS Code' "$1"
+    elif [[ -n ${REMOTE_CONTAINERS:-} ]]; then
+        # The container does not learn which host port VS Code forwards to it.
+        printf 'If it does not answer, the Ports view shows where port %s is forwarded to' "$1"
+    fi
+}
+
+log_ui_hint() {
+    local hint
+    hint="$(ha_ui_hint "$1")"
+    if [[ -n $hint ]]; then
+        log_step "$hint"
+    fi
+}
+
 # Print the active Home Assistant environment (script/ha-env), or nothing for a venv without environments.
 ha_current_slot() {
     local venv_path link
@@ -133,7 +176,7 @@ ha_current_slot() {
     printf '%s' "${link##*/}"
 }
 
-# The project devcontainer mounts config as tmpfs, including config for optional environments.
+# Keep optional development configurations under the disposable config tmpfs when present.
 ha_extra_config_root() {
     if command -v mountpoint >/dev/null && mountpoint -q config && [[ $(stat -f -c %T config 2>/dev/null) == tmpfs ]]; then
         printf 'config/.ha-envs'
@@ -147,15 +190,23 @@ ha_running() {
     local extra_config_root
     extra_config_root=$(ha_extra_config_root)
     python3 - config/.ha_run.lock "$extra_config_root"/*/.ha_run.lock <<'PY'
-import fcntl, sys
+import fcntl, os, stat, sys
+flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
 for name in sys.argv[1:]:
     try:
-        with open(name, "a") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        sys.exit(0)
-    except OSError:
+        with os.fdopen(os.open(name, flags), "rb") as handle:
+            lock_stat = os.fstat(handle.fileno())
+            if not stat.S_ISREG(lock_stat.st_mode):
+                continue
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                sys.exit(0)
+    except FileNotFoundError:
         continue
+    except OSError:
+        # Maintenance cannot proceed unless this lock can be ruled out.
+        sys.exit(0)
 sys.exit(1)
 PY
 }
@@ -336,13 +387,14 @@ _finish_run() {
 # script gets them whether or not the calling shell activated mise — an agent's shell, a cloud session and a git hook
 # usually have not. Without mise, or before the checkout trusts mise.toml, nothing changes.
 use_mise_env() {
-    local mise_bin script
+    local mise_bin script installed="$HOME/.local/bin/mise"
+    [[ -f mise.toml ]] || return 0
     mise_bin="$(command -v mise 2>/dev/null || true)"
-    if [[ -z $mise_bin && -x "$HOME/.local/bin/mise" ]]; then
-        mise_bin="$HOME/.local/bin/mise"
+    if [[ -z $mise_bin ]] || ! script="$(MISE_HIDE_UPDATE_WARNING=1 "$mise_bin" env -s bash 2>/dev/null)"; then
+        [[ $mise_bin != "$installed" && -x $installed ]] || return 0
+        script="$(PATH="$HOME/.local/bin:$PATH" MISE_HIDE_UPDATE_WARNING=1 "$installed" env -s bash 2>/dev/null)" || return 0
+        export PATH="$HOME/.local/bin:$PATH"
     fi
-    [[ -n $mise_bin && -f mise.toml ]] || return 0
-    script="$(MISE_HIDE_UPDATE_WARNING=1 "$mise_bin" env -s bash 2>/dev/null)" || return 0
     eval "$script"
     export _BLUEPRINT_MISE_ENV="$PWD"
 }

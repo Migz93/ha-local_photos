@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # script/develop: Start Home Assistant in development mode
 #
@@ -50,22 +50,34 @@ if [[ -n $ENV_SLOT ]]; then
     "$SCRIPT_DIR/ha-env" use "${USE_ARGS[@]}" "$ENV_SLOT"
 fi
 
-# Kill any existing Home Assistant and debugpy processes
+activate_venv
+
+# Stop this checkout's own Home Assistant; its debugpy adapter process exits with it.
 log_header "Cleaning up existing processes"
-if pkill -f "hass --config ${PWD}/(config|\.local/ha-config/)"; then
+if ha_running; then
+    python3 - "$SCRIPT_DIR/.lib" "$(ha_extra_config_root)" <<'PYCODE' || die "Could not stop this checkout's Home Assistant"
+import sys
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+from ha_cli.instance import stop_development_instances
+
+stop_development_instances(Path(sys.argv[2]))
+PYCODE
+    for _ in {1..60}; do
+        ha_running || break
+        sleep 0.5
+    done
+    if ha_running; then
+        die "The running Home Assistant did not stop within 30 seconds"
+    fi
     log_info "Stopped existing Home Assistant process"
 fi
-if pkill -f "debugpy.*5678"; then
-    log_info "Stopped existing debugpy process (port 5678)"
-fi
-sleep 1 # Give processes time to terminate
 
-activate_venv
 ha_envs_notice
 SLOT="$(ha_current_slot)"
-CONFIG_PATH="${PWD}/${HA_CONFIG_DIR}"
+CONFIG_PATH="$(pwd -P)/${HA_CONFIG_DIR}"
 HA_RUNNING_VERSION="$(python3 -c 'from homeassistant.const import __version__; print(__version__)')"
-
 # Clean up critical issues (accidental package installations)
 # Uses minimal mode to avoid deleting useful caches
 "$SCRIPT_DIR/clean" --minimal
@@ -99,12 +111,12 @@ log_info "Home Assistant: ${HA_RUNNING_VERSION}${SLOT:+ ($SLOT)}"
 log_info "Config directory: ${CONFIG_PATH}"
 mkdir -p .local
 jq -n --arg slot "$SLOT" --arg version "$HA_RUNNING_VERSION" --arg config_dir "$HA_CONFIG_DIR" \
-    --arg started_by "$(ha_actor)" --arg started_at "$(date -Is)" \
+    --arg started_by "$(ha_actor)" --arg started_at "$(date +%Y-%m-%dT%H:%M:%S%z)" \
     '{slot: $slot, version: $version, config_dir: $config_dir, started_by: $started_by, started_at: $started_at}' \
     >.local/ha-develop.json
 log_info "asyncio debug mode: enabled"
 log_separator
 echo ""
 
-# Start Home Assistant
-hass --config "${CONFIG_PATH}" --debug
+# Start Home Assistant.
+exec hass --config "${CONFIG_PATH}" --debug

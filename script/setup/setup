@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # script/setup: Setup script used by DevContainers to prepare the project
 #
@@ -18,12 +18,14 @@ cd "$SCRIPT_DIR/.."
 
 # shellcheck source=script/.lib/output.sh
 source "$SCRIPT_DIR/.lib/output.sh"
+# shellcheck source=script/.lib/download.sh
+source "$SCRIPT_DIR/.lib/download.sh"
 
 # Load environment overrides in two layers (later layers win):
 #   .devcontainer/.env       — project-level defaults, committed to the repo
 #   .devcontainer/.env.local — user/machine-specific overrides, gitignored
 # bootstrap also sources these files, but as a subprocess its env changes don't propagate back.
-# Sourcing here ensures HA_INSTALL_HACS and other vars are available in this script too.
+# Sourcing here makes their vars available to this script and its post hook too.
 _env_file=".devcontainer/.env"
 if [[ -f "$_env_file" ]]; then
     # shellcheck source=/dev/null
@@ -87,7 +89,6 @@ ensure_workspace_binary_link "pyright"
 activate_venv
 
 "$SCRIPT_DIR/setup/seed-http-config"
-
 "$SCRIPT_DIR/setup/install-hacs" "${HA_INSTALL_HACS:-0}"
 
 run_hook "setup/setup" "post"

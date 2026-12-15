@@ -35,7 +35,11 @@ this project adds.
 
 ## UI text style
 
-The rules are in `haci.translations` (_UI text style_). Here they also cover:
+The rules are in `haci.translations` (_UI text style_). Keep installation references consistent with the project's
+current distribution channels. If the owner approves Marketplace-only publishing, use
+`my.home-assistant.io/redirect/marketplace_repository/` for installation links.
+
+The UI text style also covers:
 
 - `docs/user/` pages — see [`blueprint.markdown`](blueprint.markdown.instructions.md#user-documentation-docsuser).
 - The release notes prompt in `script/release-notes` (Rule 8), which carries a condensed copy for the update dialog.

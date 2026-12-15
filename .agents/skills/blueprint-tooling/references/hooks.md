@@ -55,8 +55,8 @@ Rules:
 
 - Hooks are **sourced**, not executed — `exit` would terminate the calling script. Use `return`.
 - Do not `set -e` inside a hook; you inherit the caller's settings.
-- Hooks in `script/hooks/` are covered by `script/shell-check`. Hooks in `.devcontainer/hooks/` are **not** validated —
-  write them carefully.
+- `script/shell-check` applies ShellCheck and shfmt to shell hooks under `script/hooks/` and `.devcontainer/hooks/`.
+  `script/lint` and `script/type-check` cover Python helpers in `script/hooks/`.
 - Keep hooks fast. `pre` hooks run on every invocation of the script they attach to.
 
 ## Available hooks
@@ -75,6 +75,7 @@ Rules:
 | `script/lint`                     | `script/hooks/lint.pre.sh`                   | `script/hooks/lint.post.sh`                   |
 | `script/lint-check`               | `script/hooks/lint-check.pre.sh`             | `script/hooks/lint-check.post.sh`             |
 | `script/markdown`                 | `script/hooks/markdown.pre.sh`               | `script/hooks/markdown.post.sh`               |
+| `script/push-gate`                | `script/hooks/push-gate.pre.sh`              | `script/hooks/push-gate.post.sh`              |
 | `script/markdown-check`           | `script/hooks/markdown-check.pre.sh`         | `script/hooks/markdown-check.post.sh`         |
 | `script/python`                   | `script/hooks/python.pre.sh`                 | `script/hooks/python.post.sh`                 |
 | `script/python-check`             | `script/hooks/python-check.pre.sh`           | `script/hooks/python-check.post.sh`           |

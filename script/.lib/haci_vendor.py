@@ -3,14 +3,17 @@ Copy the rules of the pinned haci skills into path-scoped instructions files.
 
 A haci skill keeps its rules in ``references/rules.md``. A plugin cannot ship path-scoped rules, so this writes each one
 to ``.agents/instructions/haci.<topic>.instructions.md`` with the patterns from ``TOPICS`` — they are this repository's
-layout, not the skill's — and the marketplace tag ``.claude/settings.json`` pins. Copilot, VS Code and Claude Code then
-load the rules whenever an agent opens a matching file, with or without the skill.
+layout, not the skill's — and the marketplace tag ``.claude/settings.json`` pins. The patterns also match the flat
+modules an imported integration keeps until it is restructured. A major tag such as ``v1`` is resolved to the release
+it points at, which the files are copied from and their marker names. Copilot, VS Code and Claude Code then load the
+rules whenever an agent opens a matching file, with or without the skill.
 
 The tag is read from the settings and nowhere else; the run stops when the Copilot, Codex or OpenCode settings pin
 another one.
 ``HACI_VENDOR_SOURCE`` names a local checkout to read instead of cloning the tag; the marker then says ``<tag>+local``,
 which script/skills-check rejects, so such a file is for trying out a rules change and never passes the gates. The
-marker also carries a digest of the text below it, so a hand edit fails the same check.
+marker also carries a digest of the text below it, so a hand edit fails the same check. ``--behind`` writes nothing: it
+exits 0, and says so, when the files were copied from an older release than the pinned major tag points at now.
 
 Invoked by script/haci-vendor; not intended to be run directly.
 """
@@ -19,6 +22,7 @@ from dataclasses import dataclass
 import hashlib
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -28,6 +32,7 @@ from agent_plugins import (
     CLAUDE_SETTINGS,
     CODEX_CONFIG,
     COPILOT_SETTINGS,
+    MAJOR_TAG,
     OPENCODE_CONFIG,
     Pin,
     _json,
@@ -35,6 +40,8 @@ from agent_plugins import (
     mismatches,
     opencode_pins,
     pins_from_settings,
+    remote_tags,
+    resolve_release,
 )
 
 MARKETPLACE = "ha-custom-integration-skills"
@@ -64,6 +71,66 @@ class Topic:
         return OUTPUT_DIR / f"{PREFIX}{self.name}{SUFFIX}"
 
 
+ENTITY_PACKAGES = (
+    "ai_task",
+    "air_quality",
+    "alarm_control_panel",
+    "assist_satellite",
+    "binary_sensor",
+    "button",
+    "calendar",
+    "camera",
+    "climate",
+    "conversation",
+    "cover",
+    "date",
+    "datetime",
+    "device_tracker",
+    "event",
+    "fan",
+    "geo_location",
+    "humidifier",
+    "image",
+    "image_processing",
+    "infrared",
+    "lawn_mower",
+    "light",
+    "lock",
+    "media_player",
+    "notify",
+    "number",
+    "radio_frequency",
+    "remote",
+    "scene",
+    "select",
+    "sensor",
+    "siren",
+    "stt",
+    "switch",
+    "text",
+    "time",
+    "timer_list",
+    "todo",
+    "tts",
+    "update",
+    "vacuum",
+    "valve",
+    "wake_word",
+    "water_heater",
+    "weather",
+    "entity",
+)
+"""Every value of ``homeassistant.const.Platform``, then the base entity."""
+
+
+def _layout(*names: str) -> tuple[str, ...]:
+    """Return the patterns for each name as a package in this layout and as the flat module it starts as."""
+    return (
+        *(f"custom_components/**/{name}/**/*.py" for name in names),
+        *(f"custom_components/*/{name}.py" for name in names),
+    )
+
+
 TOPICS = (
     Topic(
         "config-flow",
@@ -78,10 +145,7 @@ TOPICS = (
         "coordinator",
         "haci-build",
         "haci-coordinator-debug",
-        (
-            "custom_components/**/coordinator/**/*.py",
-            "custom_components/**/api/**/*.py",
-        ),
+        _layout("coordinator", "api"),
     ),
     Topic(
         "diagnostics",
@@ -94,45 +158,16 @@ TOPICS = (
         "entities",
         "haci-build",
         "haci-entity-platform",
-        (
-            "custom_components/**/alarm_control_panel/**/*.py",
-            "custom_components/**/binary_sensor/**/*.py",
-            "custom_components/**/button/**/*.py",
-            "custom_components/**/camera/**/*.py",
-            "custom_components/**/climate/**/*.py",
-            "custom_components/**/cover/**/*.py",
-            "custom_components/**/date/**/*.py",
-            "custom_components/**/datetime/**/*.py",
-            "custom_components/**/device_tracker/**/*.py",
-            "custom_components/**/event/**/*.py",
-            "custom_components/**/fan/**/*.py",
-            "custom_components/**/humidifier/**/*.py",
-            "custom_components/**/image/**/*.py",
-            "custom_components/**/lawn_mower/**/*.py",
-            "custom_components/**/light/**/*.py",
-            "custom_components/**/lock/**/*.py",
-            "custom_components/**/media_player/**/*.py",
-            "custom_components/**/notify/**/*.py",
-            "custom_components/**/number/**/*.py",
-            "custom_components/**/scene/**/*.py",
-            "custom_components/**/select/**/*.py",
-            "custom_components/**/sensor/**/*.py",
-            "custom_components/**/siren/**/*.py",
-            "custom_components/**/switch/**/*.py",
-            "custom_components/**/text/**/*.py",
-            "custom_components/**/time/**/*.py",
-            "custom_components/**/todo/**/*.py",
-            "custom_components/**/update/**/*.py",
-            "custom_components/**/vacuum/**/*.py",
-            "custom_components/**/valve/**/*.py",
-            "custom_components/**/water_heater/**/*.py",
-            "custom_components/**/entity/**/*.py",
-            "custom_components/**/entity_utils/**/*.py",
-        ),
+        (*_layout(*ENTITY_PACKAGES), "custom_components/**/entity_utils/**/*.py"),
     ),
     Topic("manifest", "haci-build", "haci-config-flow", ("**/manifest.json",), rules="rules.manifest"),
     Topic("repairs", "haci-quality", "haci-breaking-changes", ("custom_components/**/repairs.py",)),
-    Topic("service-actions", "haci-build", "haci-service-action", ("custom_components/**/service_actions/**/*.py",)),
+    Topic(
+        "service-actions",
+        "haci-build",
+        "haci-service-action",
+        ("custom_components/**/service_actions/**/*.py", "custom_components/*/services.py"),
+    ),
     Topic("services-yaml", "haci-build", "haci-service-action", ("**/services.yaml",), rules="rules.services-yaml"),
     Topic("tests", "haci-quality", "haci-testing", ("tests/**/*.py",)),
     Topic("translations", "haci-build", "haci-translations", ("**/translations/*.json",)),
@@ -141,6 +176,24 @@ TOPICS = (
 
 class VendorError(Exception):
     """The pin or the source cannot produce the rules files."""
+
+
+MARKER_RELEASE = re.compile(r"^<!-- haci-vendor: \S+@(\S+) ", re.MULTILINE)
+
+
+def release_of(pin: Pin) -> Pin:
+    """The pin at the release its ref stands for, so a major tag is copied, and named, as one fixed release."""
+    if not MAJOR_TAG.fullmatch(pin.ref):
+        return pin
+    release = resolve_release(pin.ref, remote_tags(pin.repo))
+    if release is None:
+        raise VendorError(f"{pin.repo} has no release on the commit {pin.ref} points at, or cannot be reached")
+    return Pin(pin.marketplace, pin.repo, release, pin.plugins)
+
+
+def vendored_releases() -> set[str]:
+    """The releases the present haci instructions files name in their markers."""
+    return {match[1] for text in present().values() for match in MARKER_RELEASE.finditer(text)}
 
 
 def pinned() -> Pin:
@@ -225,10 +278,26 @@ def checkout(pin: Pin, into: Path) -> Path:
     return into
 
 
+def behind(pin: Pin) -> int:
+    """Exit 0 and say so when the files predate the release the pinned major tag points at; 1 otherwise or offline."""
+    if not MAJOR_TAG.fullmatch(pin.ref):
+        return 1
+    release = resolve_release(pin.ref, remote_tags(pin.repo, cached=True))
+    have = vendored_releases()
+    if release is None or not have or have == {release}:
+        return 1
+    print(f"the haci rules files are from {', '.join(sorted(have))}; {pin.ref} is {release} now")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     """Write the rules files, or with ``--check`` report where they differ from the pinned tag."""
     try:
         pin = pinned()
+        if "--behind" in argv:
+            return behind(pin)
+        if not os.environ.get("HACI_VENDOR_SOURCE"):
+            pin = release_of(pin)
         with tempfile.TemporaryDirectory() as scratch:
             source = checkout(pin, Path(scratch) / "marketplace")
             if os.environ.get("HACI_VENDOR_SOURCE"):

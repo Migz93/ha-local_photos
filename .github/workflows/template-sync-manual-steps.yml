@@ -1,0 +1,156 @@
+---
+# Comments on the template sync pull request which of the blueprint's manual steps are still open.
+#
+# The checks are shell commands from a Markdown file on the sync branch. The job that runs them gets a read-only token
+# and passes it to none of them; the job that may comment runs nothing from the repository and takes only step ids.
+#
+# Pull request events identify the exact sync PR and revision. Use script/manual-steps locally when GitHub requires approval.
+
+name: Template Sync Manual Steps
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions: {}
+
+# Per head branch, so the runs of other pull requests, which skip every job, never displace a waiting one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  find:
+    name: Find the sync pull request
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'chore/template_sync_')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      number: ${{ steps.find.outputs.number }}
+      sha: ${{ steps.find.outputs.sha }}
+    steps:
+      - name: Find the sync pull request
+        id: find
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          { echo "number=${NUMBER}"; echo "sha=${SHA}"; } >> "${GITHUB_OUTPUT}"
+
+  check:
+    name: Run the checks
+    needs: find
+    if: needs.find.outputs.number != ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read # check out the sync branch
+    outputs:
+      open: ${{ steps.check.outputs.open }}
+      unchecked: ${{ steps.check.outputs.unchecked }}
+      completed: ${{ steps.check.outputs.completed }}
+    steps:
+      - name: Checkout the sync branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.find.outputs.sha }}
+          persist-credentials: false
+
+      - name: Run the checks
+        id: check
+        run: |
+          if [[ ! -x script/manual-steps || -f initialize.sh ]]; then
+            echo "Nothing to check: no script/manual-steps, or the repository is not initialised"
+            exit 0
+          fi
+          script/manual-steps --ci --ids > "${RUNNER_TEMP}/steps.txt"
+          cat "${RUNNER_TEMP}/steps.txt"
+          mapfile -t results < "${RUNNER_TEMP}/steps.txt"
+          if (( ${#results[@]} != 2 )) ||
+            [[ ! ${results[0]} =~ ^open=[a-z0-9\ -]*$ || ! ${results[1]} =~ ^unchecked=[a-z0-9\ -]*$ ]]; then
+            echo "::error::Expected one open list and one unchecked list"
+            exit 1
+          fi
+          printf '%s\n' "${results[@]}" 'completed=true' >> "${GITHUB_OUTPUT}"
+
+  comment:
+    name: Comment the open steps
+    needs: [find, check]
+    if: needs.check.outputs.completed == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    # Serialize updates for the same pull request.
+    concurrency:
+      group: ${{ github.workflow }}-comment-${{ needs.find.outputs.number }}
+      cancel-in-progress: false
+    permissions:
+      pull-requests: write # comment on the sync pull request
+    steps:
+      - name: Comment the open steps
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ needs.find.outputs.number }}
+          SHA: ${{ needs.find.outputs.sha }}
+          OPEN: ${{ needs.check.outputs.open }}
+          UNCHECKED: ${{ needs.check.outputs.unchecked }}
+        run: |
+          current=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${NUMBER}" --jq 'select(.state == "open") | .head.sha')
+          if [[ "${current}" != "${SHA}" ]]; then
+            echo "The template sync pull request changed while checks ran"
+            exit 0
+          fi
+          marker='<!-- blueprint-manual-steps -->'
+          bullets() {
+            local id ids
+            read -ra ids <<<"$1"
+            for id in "${ids[@]}"; do
+              if [[ ! ${id} =~ ^[a-z0-9-]+$ ]]; then
+                echo "::error::Not a step id, so nothing is commented" >&2
+                return 1
+              fi
+              printf -- '- `%s`\n' "${id}"
+            done
+          }
+          open=$(bullets "${OPEN}")
+          unchecked=$(bullets "${UNCHECKED}")
+          comments=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${NUMBER}/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"${marker}\"))) | .id")
+          comment=${comments##*$'\n'}
+          if [[ -z "${open}" && -z "${comment}" ]]; then
+            echo "No open manual step" >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+
+          {
+            echo "${marker}"
+            echo "### Manual steps from the blueprint"
+            echo
+            if [[ -n "${open}" ]]; then
+              echo "The sync cannot do these, and their checks fail on this branch:"
+              echo
+              echo "${open}"
+              echo
+              echo "After merging, ask your agent to run the \`blueprint-update\` skill"
+              echo "(\`.agents/skills/blueprint-update/SKILL.md\`, \`/blueprint-update\` in Claude Code). Each step is"
+              echo "described in its \`references/manual-steps.md\`."
+            else
+              echo "No check fails on this branch any more."
+            fi
+            if [[ -n "${unchecked}" ]]; then
+              echo
+              echo "Not checked here, because they need GitHub access or the development tools."
+              echo "\`script/manual-steps\` checks them on your machine:"
+              echo
+              echo "${unchecked}"
+            fi
+          } > "${RUNNER_TEMP}/steps.md"
+          cat "${RUNNER_TEMP}/steps.md" >> "${GITHUB_STEP_SUMMARY}"
+
+          if [[ -n "${comment}" ]]; then
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${comment}" \
+              -F "body=@${RUNNER_TEMP}/steps.md" --silent
+          else
+            gh pr comment "${NUMBER}" --repo "${GITHUB_REPOSITORY}" --body-file "${RUNNER_TEMP}/steps.md"
+          fi

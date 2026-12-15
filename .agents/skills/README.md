@@ -33,7 +33,9 @@ Two namespaces are in use, by topic rather than by origin:
 
 Both are reserved for skills that ship with the blueprint. **Give your own skills a different prefix** — your
 integration's short name works well. That keeps a future blueprint skill from colliding with yours, and makes it
-obvious in a listing which skills you own.
+obvious in a listing which skills you own. List your own skill in the routing table of `AGENTS.md`, not in this file:
+template sync replaces this catalogue, and in an initialised repository `script/skills-check` accepts a project skill
+from either.
 
 The directory name is also the invocation name (`/blueprint-release`), so keep it short and stable. Renaming a skill changes
 how people invoke it and silently breaks any `.templatesyncignore` entry that pinned the old path.

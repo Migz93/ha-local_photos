@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # .agents/hooks/session-start.sh: Prepare the toolchain and the development environment for an agent session
 #
@@ -15,7 +15,7 @@
 #   - Anywhere else — the dev container included, where VS Code runs it for every new agent session — it runs
 #     script/setup/toolchain, which installs mise only where the environment belongs to the project, and tells the
 #     agent when the checkout still needs script/setup/bootstrap, without running that unasked. When the agent
-#     plugins this checkout installed fell behind the pin, it brings them up to date in the background.
+#     plugins this checkout installed fell behind the pin, it tells the agent how to update them.
 #
 # A run already in progress, such as the dev container's own setup, is waited for rather than started again. Plain
 # stdout becomes context for the agent; everything else goes to stderr. Never fails a session: exits 0.
@@ -25,6 +25,11 @@
 #   .agents/hooks/session-start.sh               # by hand, in the current checkout
 
 set -euo pipefail
+
+if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))); then
+    echo "The session-start hook needs Bash 4.4 or newer on PATH."
+    exit 0
+fi
 
 manual=0
 dir=""
@@ -58,6 +63,17 @@ if [[ ! -x script/setup/bootstrap ]]; then
     note "$top has no script/setup/bootstrap; nothing to do"
     exit 0
 fi
+
+# shellcheck source=script/.lib/symlinks.sh
+source script/.lib/symlinks.sh
+report_missing_symlinks
+
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*)
+    echo "Open this checkout in WSL2 or its dev container to use the development scripts."
+    exit 0
+    ;;
+esac
 
 # shellcheck source=script/.lib/output.sh
 source script/.lib/output.sh
@@ -137,12 +153,10 @@ if [[ $bootstrap != "running" && $toolchain != "running" && -x script/setup/tool
     note "checking the pinned tools in the background (.local/toolchain.log)"
 fi
 
-if [[ $bootstrap != "running" && "$(run_state agent-plugins)" != "running" && -x script/setup/agent-plugins ]] &&
+if [[ $bootstrap != "running" && -x script/setup/agent-plugins ]] &&
     python3 script/.lib/agent_plugins.py --moved >/dev/null 2>&1; then
-    in_background agent-plugins
-    echo "The agent plugins this checkout installed are at another release than .claude/settings.json pins;" \
-        "script/setup/agent-plugins is updating them in the background (.local/agent-plugins.log). Skills of the" \
-        "pinned release load from the next session on."
+    echo "The installed agent plugins have updates at the configured marketplace pins." \
+        "Run script/setup/agent-plugins to apply them."
 fi
 
 if [[ $have_venv -eq 0 ]]; then

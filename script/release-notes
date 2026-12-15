@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # script/release-notes: Rewrite the release notes for users with a coding agent
 #
@@ -167,21 +167,18 @@ build_user_facing_diff() {
     local diff_context=""
 
     # Compact diff: only changed/added lines, no full context
-    if ! diff_context=$(
-        set -o pipefail
-        git diff --unified=0 --no-color --minimal --patience --diff-filter=AM \
-            "$range" -- "${USER_FACING_PATHS[@]}" 2>/dev/null |
-            awk '
-                /^diff --git / { print; next }
-                /^--- / || /^\+\+\+ / || /^@@ / { print; next }
-                /^[+-]/ {
-                    sub(/[ \t]+$/, "", $0)
-                    print
-                    next
-                }
-            ' |
-            head -c "$DIFF_MAX_BYTES"
-    ); then
+    if diff_context=$(git diff --unified=0 --no-color --minimal --patience --diff-filter=AM \
+        "$range" -- "${USER_FACING_PATHS[@]}" 2>/dev/null); then
+        diff_context=$(head -c "$DIFF_MAX_BYTES" <<<"$(awk '
+            /^diff --git / { print; next }
+            /^--- / || /^\+\+\+ / || /^@@ / { print; next }
+            /^[+-]/ {
+                sub(/[ \t]+$/, "", $0)
+                print
+                next
+            }
+        ' <<<"$diff_context")")
+    else
         # Fallback to basic diff with context
         diff_context=$(git diff --unified=2 --diff-filter=AM \
             "$range" -- "${USER_FACING_PATHS[@]}" 2>/dev/null |
@@ -317,10 +314,10 @@ log_success "Context gathered"
 
 build_prompt() {
     cat <<'PROMPT_HEADER'
-You are writing a GitHub release announcement for a Home Assistant custom integration.
+You are writing a GitHub release announcement for a Home Assistant integration.
 
 ## YOUR AUDIENCE
-Home Assistant users — people who install custom integrations from the Marketplace, build automations,
+Home Assistant users — people who install integrations from the Marketplace, build automations,
 and configure dashboards. They are NOT developers. They do not understand terms like:
 coordinator, entity, async, refactor, TypedDict, module, class, dataclass, config entry,
 state machine, MRO, or any Python/software engineering jargon.
@@ -415,7 +412,7 @@ PROMPT_RULES
 
 ## Context
 
-This is a Home Assistant custom integration called '${INTEGRATION_TITLE:-${DOMAIN}}'.
+This is a Home Assistant integration called '${INTEGRATION_TITLE:-${DOMAIN}}'.
 Domain: $DOMAIN
 Current version: $CURRENT_VERSION
 

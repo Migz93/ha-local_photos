@@ -85,6 +85,10 @@ def _run(repo: Path, pypi: str, pin: str, minimum: str) -> subprocess.CompletedP
 )
 def test_matching_trains_pass(repo: Path, pypi: str, pin: str, minimum: str, reported: str) -> None:
     """Either package passes when its Home Assistant release is on the hacs.json train, Python check included."""
+    if minimum == "2026.10.0":
+        project = repo / ".config/mise/conf.d/project.toml"
+        project.parent.mkdir(parents=True)
+        project.write_text('[env]\nHA_BLUEPRINT_FLOOR_ACCEPTED = "2026.11"\n', encoding="utf-8")
     result = _run(repo, pypi, pin, minimum)
 
     assert result.returncode == 0, result.stderr

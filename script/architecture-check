@@ -1,10 +1,10 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # script/architecture-check: Check the integration source for architecture invariants
 #
 # Conservative source checks for AGENTS.md rules that no linter or type checker enforces:
 # EntityDescription must not hardcode name=/icon=, device_trigger.py/device_condition.py/
-# device_action.py must never exist, and device registry lookups must stay scoped
+# device_action.py must never exist, device registry lookups must stay scoped
 # (no unscoped async_get_device()).
 #
 # Checks tracked and untracked, non-ignored integration files without hardcoding a domain.

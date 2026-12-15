@@ -11,8 +11,8 @@ integration. `--all` widens them to the whole instance.
 import json
 from typing import TYPE_CHECKING, Any
 
-from .client import EXIT_UNREACHABLE, TOKEN_FILE, HaError
-from .instance import CONFIG_DIR, develop_run, run_state
+from .client import EXIT_UNREACHABLE, TOKEN_FILE, HaError, display_origin
+from .instance import CONFIG_DIR, develop_run, is_unlinked_checkout_path, run_state
 from .output import emit_json, emit_pairs, emit_table
 
 if TYPE_CHECKING:
@@ -22,18 +22,30 @@ if TYPE_CHECKING:
 
 META_FILE = CONFIG_DIR / ".storage" / "dev_access_token.json"
 
+ENTRY = "/api/config/config_entries/entry"
 LOG_LEVELS = ("debug", "info", "warning", "error", "critical")
+
+
+def report_change(args: argparse.Namespace, result: dict[str, Any], done: str) -> int:
+    """Print the outcome of a change, including that a restart is still owed."""
+    if args.json:
+        emit_json(result)
+    elif result.get("require_restart"):
+        print(f"{done}, but Home Assistant needs a restart to finish")
+    else:
+        print(done)
+    return 0
 
 
 async def our_entries(client: HaClient, domain: str) -> list[dict[str, Any]]:
     """Return the config entries belonging to this integration."""
-    return await client.rest("GET", "/api/config/config_entries/entry", params={"domain": domain})
+    return await client.rest("GET", ENTRY, params={"domain": domain})
 
 
 async def resolve_entry(client: HaClient, domain: str, entry_id: str | None) -> dict[str, Any]:
     """Return one config entry, defaulting to this integration's only one."""
-    if entry_id:
-        entries = await client.rest("GET", "/api/config/config_entries/entry")
+    if entry_id is not None:
+        entries = await client.rest("GET", ENTRY)
         for entry in entries:
             if entry["entry_id"] == entry_id:
                 return entry
@@ -41,7 +53,7 @@ async def resolve_entry(client: HaClient, domain: str, entry_id: str | None) -> 
 
     entries = await our_entries(client, domain)
     if not entries:
-        raise HaError(f"{domain} has no config entry — add the integration in the UI first")
+        raise HaError(f"{domain} has no config entry — add one with `script/ha flow start`")
     if len(entries) > 1:
         listed = ", ".join(f"{entry['title']} ({entry['entry_id']})" for entry in entries)
         raise HaError(f"{domain} has several config entries, pass one explicitly: {listed}")
@@ -76,7 +88,7 @@ async def cmd_status(client: HaClient, args: argparse.Namespace) -> int:
         if args.json:
             emit_json({"reachable": False, "local_lock_held": local.running, "detail": str(err)})
         else:
-            print(f"not reachable at {client.url}")
+            print(f"not reachable at {display_origin(client.url)}")
             print(verdict)
         return EXIT_UNREACHABLE
 
@@ -88,7 +100,7 @@ async def cmd_status(client: HaClient, args: argparse.Namespace) -> int:
         return 0
     emit_pairs(
         {
-            "url": client.url,
+            "url": display_origin(client.url),
             "state": core.get("state"),
             "version": config.get("version"),
             "environment": run.get("slot") or "-",
@@ -195,18 +207,14 @@ async def cmd_devices(client: HaClient, args: argparse.Namespace) -> int:
 
 async def cmd_entries(client: HaClient, args: argparse.Namespace) -> int:
     """Show config entry state — the first thing to check on a setup failure."""
-    entries = (
-        await client.rest("GET", "/api/config/config_entries/entry")
-        if args.all
-        else await our_entries(client, args.domain)
-    )
+    entries = await client.rest("GET", ENTRY) if args.all else await our_entries(client, args.domain)
     if args.json:
         emit_json(entries)
         return 0
     emit_table(
         entries,
         ["entry_id", "title", "domain", "state", "reason", "source", "disabled_by"],
-        empty=f"{args.domain} has no config entry — add the integration in the UI first",
+        empty=f"{args.domain} has no config entry — add one with `script/ha flow start`",
     )
     return 0
 
@@ -214,15 +222,8 @@ async def cmd_entries(client: HaClient, args: argparse.Namespace) -> int:
 async def cmd_reload(client: HaClient, args: argparse.Namespace) -> int:
     """Reload a config entry — cheaper than restarting the whole instance."""
     entry = await resolve_entry(client, args.domain, args.entry_id)
-    result = await client.rest("POST", f"/api/config/config_entries/entry/{entry['entry_id']}/reload")
-    if args.json:
-        emit_json(result)
-        return 0
-    if result.get("require_restart"):
-        print(f"reloaded {entry['title']}, but Home Assistant needs a restart to finish")
-    else:
-        print(f"reloaded {entry['title']}")
-    return 0
+    result = await client.rest("POST", f"{ENTRY}/{entry['entry_id']}/reload")
+    return report_change(args, result, f"reloaded {entry['title']}")
 
 
 async def cmd_diagnostics(client: HaClient, args: argparse.Namespace) -> int:
@@ -420,10 +421,17 @@ async def cmd_setup_info(client: HaClient, args: argparse.Namespace) -> int:
     return 0
 
 
-async def cmd_token(client: HaClient, args: argparse.Namespace) -> int:
+def cmd_token() -> int:
     """Show the development token's metadata — never the token itself."""
-    del client, args
+    if not is_unlinked_checkout_path(META_FILE):
+        raise HaError("Development token metadata needs checkout-owned storage")
     if not META_FILE.is_file():
         raise HaError("no development token — run ./script/develop")
-    emit_pairs(json.loads(META_FILE.read_text(encoding="utf-8")) | {"token_file": str(TOKEN_FILE)})
+    try:
+        metadata = json.loads(META_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        raise HaError("Cannot read development token metadata") from err
+    if not isinstance(metadata, dict):
+        raise HaError("Invalid development token metadata")
+    emit_pairs(metadata | {"token_file": str(TOKEN_FILE)})
     return 0

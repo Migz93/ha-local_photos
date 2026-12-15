@@ -25,11 +25,8 @@ option: [`ha-cli.md`](../blueprint-tooling/references/ha-cli.md).
 ./script/develop
 ```
 
-Start it in the background — it runs until stopped. If Home Assistant is unresponsive or the port is held:
-
-```bash
-pkill -f "hass --config" || true && pkill -f "debugpy.*5678" || true && ./script/develop
-```
+Start it in the background — it runs until stopped. Run `./script/develop` again to restart this checkout's instance.
+If another service holds the configured port, leave it running and resolve the conflict before starting Home Assistant.
 
 Never a hand-rolled `hass` or `pip` invocation: `script/develop` sets up the venv, `PYTHONPATH`, port cleanup and
 debugpy. Restart after **any** change to Python files, `manifest.json`, `services.yaml`, translations, or the config
@@ -152,7 +149,7 @@ script/test
 Restart, reproduce the original scenario, and confirm the log is clean:
 
 ```bash
-pkill -f "hass --config" && ./script/develop     # any change to a .py file needs this
+./script/develop                               # restart after changing a .py file
 script/ha entries                                 # state: loaded, reason: -
 script/ha states                                  # the values you expected
 script/ha logs --level warning                    # nothing new

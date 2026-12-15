@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Home Assistant Custom Integration manifest for the Marketplace",
-  "description": "The manifest.json schema for Home Assistant custom integrations distributed through the Marketplace or HACS. Extends the official Home Assistant manifest schema with the version and issue_tracker fields a custom integration requires.",
+  "description": "The manifest.json schema for Home Assistant custom integrations distributed through the Marketplace. Extends the official Home Assistant manifest schema with the version and issue_tracker fields a custom integration requires.",
   "type": "object",
   "if": {
     "properties": {
@@ -562,7 +562,7 @@
             "Messaging & notifications › Email, SMS & calls",
             "Messaging & notifications › Push notifications",
             "News & social media: Follow news and RSS feeds, and follow or post to social networks, blogs and video channels.",
-            "Other ecosystems: Use your Home Assistant devices in Apple Home, Alexa, Google Assistant and other platforms.",
+            "Other ecosystems: Use your Home Assistant devices in Apple Home, Alexa, Google Home and other platforms.",
             "Pets: Feeders, litter boxes, pet doors, pet trackers and aquariums.",
             "Plugs & switches: Smart plugs, light switches, dimmers and relays.",
             "Presence & location: Know who is home and where devices are: phones, trackers and network presence.",

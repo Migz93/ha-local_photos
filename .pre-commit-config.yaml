@@ -42,7 +42,7 @@ repos:
       # Shell script linting
       - id: shellcheck
         name: shellcheck
-        entry: shellcheck -x
+        entry: bash -c 'if command -v shellcheck &>/dev/null; then shellcheck -x "$@"; exit $?; fi; if command -v mise &>/dev/null; then mise exec -- shellcheck -x "$@"; exit $?; fi; echo "⚠️  Skipping shellcheck (toolchain not ready)"; exit 0' --
         language: system
         types: [shell]
         files: ^(script/|\.devcontainer/)
@@ -51,7 +51,7 @@ repos:
       # Shell script formatting
       - id: shfmt
         name: shfmt
-        entry: shfmt -i 4 -w
+        entry: bash -c 'if command -v shfmt &>/dev/null; then shfmt -i 4 -w "$@"; exit $?; fi; if command -v mise &>/dev/null; then mise exec -- shfmt -i 4 -w "$@"; exit $?; fi; echo "⚠️  Skipping shfmt (toolchain not ready)"; exit 0' --
         language: system
         types: [shell]
         files: ^(script/|\.devcontainer/)

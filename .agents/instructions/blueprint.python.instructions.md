@@ -47,7 +47,8 @@ sensor/
 **Naming:**
 
 - Files: `snake_case.py`
-- Classes: `PascalCase` prefixed with the integration's class prefix (defined in project identity)
+- Classes: `PascalCase` prefixed with the integration's class prefix (defined in project identity), as required by AGENTS.md,
+  including in any approved `logic/` package
 - Functions/methods: `snake_case`
 - Constants: `UPPER_SNAKE_CASE`
 

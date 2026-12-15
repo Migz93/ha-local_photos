@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # script/ha-version-sync: Validate HA release-train consistency across all version sources
 #
@@ -33,9 +33,11 @@ import json
 import os
 import re
 import sys
+import tomllib
 import urllib.request
 from pathlib import Path
 
+BLUEPRINT_FLOOR = "2026.11"
 
 def fail(msg: str) -> None:
     print(f"ERROR: {msg}", file=sys.stderr)
@@ -164,6 +166,24 @@ if len(unique_trains) > 1:
 def version_tuple(version: str) -> tuple[int, ...]:
     return tuple(int(part) for part in re.findall(r"\d+", version)[:3])
 
+
+project_file = Path(".config/mise/conf.d/project.toml")
+accepted = ""
+if project_file.exists():
+    try:
+        project_env = tomllib.loads(project_file.read_text(encoding="utf-8")).get("env", {})
+    except tomllib.TOMLDecodeError as err:
+        fail(f"{project_file} is not valid TOML: {err}")
+    value = project_env.get("HA_BLUEPRINT_FLOOR_ACCEPTED") if isinstance(project_env, dict) else None
+    accepted = value if isinstance(value, str) else ""
+if version_tuple(hacs_train) < version_tuple(BLUEPRINT_FLOOR) and accepted != BLUEPRINT_FLOOR:
+    fail(
+        f"hacs.json names Home Assistant {hacs_ha}, older than {BLUEPRINT_FLOOR}, the oldest version the blueprint's "
+        f"synced scripts and agent guidance support. Raise the minimum to {BLUEPRINT_FLOOR}.0 or newer, or stay below "
+        f'it knowingly with HA_BLUEPRINT_FLOOR_ACCEPTED = "{BLUEPRINT_FLOOR}" under [env] in '
+        f"{project_file}. What needs the floor: the newest entry about it in "
+        ".agents/skills/blueprint-update/references/manual-steps.md (blueprint-ha-floor and later)."
+    )
 
 mise_file = Path("mise.toml")
 mise_python = None

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # script/test: Run project tests
 #
@@ -33,6 +33,7 @@ source "$SCRIPT_DIR/.lib/integration.sh"
 source "$SCRIPT_DIR/.lib/ha_envs.sh"
 
 activate_venv
+ha_envs_require_minimum
 ha_envs_notice
 
 # Parse coverage flags
@@ -75,6 +76,10 @@ echo ""
 TEST_PATHS="tests"
 if [[ -d script/tests ]]; then
     TEST_PATHS+=" script/tests"
+fi
+# Load Home Assistant before other pytest plugins can import httpx.
+if [[ -n $(ha_test_pin_version) ]]; then
+    PYTEST_ARGS=(-p pytest_homeassistant "${PYTEST_ARGS[@]}")
 fi
 pytest --override-ini "testpaths=$TEST_PATHS" "${COVERAGE_ARGS[@]}" "${PYTEST_ARGS[@]}"
 

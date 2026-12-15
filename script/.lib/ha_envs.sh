@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # ha_envs.sh: Home Assistant environments side by side (script/ha-env, bootstrap); source after output.sh.
 # What they do: docs/development/CUSTOMIZATION.md, "Testing against a newer Home Assistant".
 
@@ -112,7 +112,7 @@ ha_envs_install() {
         uv pip install --requirement requirements_dev.txt || exit 1
 
         log_header "Installing test dependencies"
-        # requirements_test.txt pins the plugin release of the minimum version; another version needs its own.
+        # The pin in requirements_test.txt fits one release, often newer than the minimum; another needs its own.
         if [[ -n $pinned && $pinned != "$version" ]]; then
             printf 'pytest-homeassistant==%s\n' "$version" >"$tmp/override.txt" || exit 1
             if ! uv pip install --requirement requirements_test.txt --override "$tmp/override.txt"; then
@@ -165,8 +165,13 @@ ha_envs_install() {
 # ha_envs_build VERSION — create versions/VERSION if needed and update its packages. A venv that never
 # completed is rebuilt from scratch; a complete one that fails to update is kept as it was.
 ha_envs_build() {
-    local version="$1" dir inputs running_version
-    dir="$(ha_venv_preferred_path)/versions/$1"
+    local version="$1" root dir inputs running_version
+    root="$(ha_venv_preferred_path)"
+    dir="$root/versions/$version"
+    if [[ -L $dir || -L $root/versions || -L $root || -L ${root%/*} || -L $root/python || -L $root/slots ]]; then
+        log_error "Refusing to update linked Home Assistant environment storage: $dir"
+        return 1
+    fi
     inputs="$(ha_envs_inputs "$version")"
     if [[ -f $dir/.ha-version && -f $dir/.ha-inputs && $(<"$dir/.ha-inputs") == "$inputs" ]]; then
         log_info "Home Assistant $version is up to date"
@@ -199,9 +204,8 @@ ha_envs_build() {
 # ha_envs_refresh SLOT — resolve the slot, build its version, and point the slot at it only once the build succeeded.
 # The environment a running Home Assistant uses is left as it is, with status 2.
 ha_envs_refresh() {
-    local slot="$1" version="" root running_slot
-    running_slot=$(ha_running_slot)
-    if [[ $slot == "$running_slot" && -n $(ha_envs_version_of "$slot") ]]; then
+    local slot="$1" version="" root
+    if [[ $slot == "$(ha_running_slot)" && -n $(ha_envs_version_of "$slot") ]]; then
         log_warning "$slot: left as it is while Home Assistant runs on it — stop it first, then run this again"
         return 2
     fi
@@ -257,6 +261,10 @@ ha_envs_remove() {
 ha_envs_prune() {
     local root dir link target builds
     root="$(ha_venv_preferred_path)"
+    if [[ -L $root || -L ${root%/*} || -L $root/versions || -L $root/slots || -L $root/python ]]; then
+        log_error "Refusing to prune linked Home Assistant environment storage: $root"
+        return 1
+    fi
     local -A keep=()
     for link in "$root"/slots/*; do
         [[ -L $link ]] || continue
@@ -303,6 +311,10 @@ ha_envs_migrate() {
     local root
     root="$(ha_venv_preferred_path)"
     [[ -f $root/pyvenv.cfg && ! -L $root/pyvenv.cfg ]] || return 0
+    if [[ -L $root || -L ${root%/*} ]]; then
+        log_error "Refusing to migrate a linked Home Assistant environment: $root"
+        return 1
+    fi
     if ha_running; then
         log_error "Home Assistant is running from $root — stop it first, then run this again"
         return 1
@@ -340,17 +352,55 @@ ha_envs_prepare_config() {
     cp config/.HA_VERSION "$dir/.HA_VERSION"
 }
 
+# ha_envs_backup_taken DIR SUFFIX ITEM... — whether any ITEM already has a backup named with SUFFIX in DIR.
+ha_envs_backup_taken() {
+    local dir="$1" suffix="$2" item
+    shift 2
+    for item; do
+        [[ -e $dir/$item.$suffix || -L $dir/$item.$suffix ]] && return 0
+    done
+    return 1
+}
+
 # ha_envs_guard_config DIR VERSION — move aside what a newer Home Assistant than VERSION migrated in DIR.
 ha_envs_guard_config() {
-    local dir="$1" version="$2" ran item
+    local dir="$1" version="$2" ran item suffix count=1
+    local items=(.storage home-assistant_v2.db home-assistant_v2.db-shm home-assistant_v2.db-wal)
     [[ -f $dir/.HA_VERSION ]] || return 0
     ran=$(<"$dir/.HA_VERSION")
     ha_version_newer "$ran" "$version" || return 0
     log_warning "$dir was last run by Home Assistant $ran, newer than $version — moving its state aside"
-    for item in .storage home-assistant_v2.db home-assistant_v2.db-shm home-assistant_v2.db-wal; do
-        [[ -e $dir/$item ]] && mv "$dir/$item" "$dir/$item.$ran.bak"
+    # One suffix free for every item: mv would put .storage inside an existing backup of it and overwrite a database.
+    suffix="$ran.bak"
+    while ha_envs_backup_taken "$dir" "$suffix" "${items[@]}"; do
+        suffix="$ran.$((++count)).bak"
+    done
+    for item in "${items[@]}"; do
+        [[ -e $dir/$item ]] && mv "$dir/$item" "$dir/$item.$suffix"
     done
     return 0
+}
+
+# Stop when the activated venv holds a Home Assistant older than hacs.json's minimum; call after activate_venv.
+# A pre-release counts as its release train, a venv that records no version passes.
+ha_envs_require_minimum() {
+    local venv="${VIRTUAL_ENV:-}" installed minimum have want slot fix
+    installed=$(cat "$venv/current/.ha-version" 2>/dev/null || cat "$venv/.ha-version" 2>/dev/null) || return 0
+    minimum=$(hacs_min_ha_version 2>/dev/null) || return 0
+    have=$installed want=$minimum
+    if ha_version_is_prerelease "$installed"; then
+        have=$(ha_release_train "$installed") want=$(ha_release_train "$minimum")
+    fi
+    ha_version_newer "$want" "$have" || return 0
+    slot=$(ha_current_slot)
+    case "$slot" in
+    "") fix="script/setup/bootstrap" ;;
+    custom) fix="script/ha-env add custom <version>" ;;
+    *) fix="script/ha-env refresh $slot" ;;
+    esac
+    log_error "Home Assistant $installed is installed here, older than $minimum, the minimum in hacs.json — nothing was checked"
+    log_error "Run: $fix"
+    exit 1
 }
 
 # Print what is stale, without the network: a latest or beta not refreshed for a week, a minimum on another release
