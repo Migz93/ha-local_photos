@@ -148,27 +148,39 @@ or services. Migration/tooling work does not update production Home Assistant.
 After required checks pass, commit and push authorized task work from the host.
 The owner may explicitly request a commit-only or validation-only task.
 
-Follow the applicable workspace guidance for the host's independent Codex
-review. After required checks pass and the work is committed, start with a
-fresh, read-only full review of the committed head against the intended
-`origin/main` base. The coordinating chat chooses the reviewer model. Record
-exact revisions and saved runs in private task storage. After fixing or
-disposing of findings, rerun affected checks and obtain a clean delta followed
-by a fresh full review. Only a clean full review of the current head and base
-clears the change. A changed base or rewritten history requires a new full
-pass. Reviewers may inspect the surrounding code and tests for context.
-Findings should identify defects the change introduces, makes reachable or
-worsens.
+Review the committed task branch against the intended `origin/main` base.
+Follow workspace guidance for independent Codex review. The task budget is
+ten calls for general in-scope findings and ten further calls for critical
+issues or concrete merge blockers. Full, delta, and started failed or
+incomplete attempts count. A new review chain does not reset the task count.
+Fix applicable findings or record their disposition, rerun affected checks,
+and commit any fixes before requesting a delta on the new head.
+Verify fixes, dispositions, and regressions caused by the fixes in a delta.
+Obtain fresh full clearance at the current scope and stop when it clears.
+Clearance applies to the exact base and head. A moved base or rewritten
+history requires fresh full review of the affected change within the budget.
+For equivalent shared changes, review one representative implementation,
+validate each repo, and review material local differences. Record exact
+base/head and coverage per repo in private task records.
 
-Use a clean full Codex result before offering CodeRabbit CLI. Run CodeRabbit
-CLI when the owner authorizes it, and coordinate those reviews one repository
-at a time. The repository scopes CodeRabbit to integration code under
-`custom_components/`. Report any excluded paths, and use Codex for
-tooling-only changes. When the applicable review gates are clear, obtain owner
-authorization before creating any PR and open authorized PRs as drafts. The
-owner initiates the CodeRabbit PR bot review. Return
-fixes from either CodeRabbit stage through the applicable checks and the Codex
-review loop. Keep owner approval for merging, version changes and releases.
+CodeRabbit covers integration code under `custom_components/`. Use Codex
+for tooling-only changes and report the excluded scope. For shared work,
+run any additional repository-specific CLI reviews one repo at a time.
+Offer the optional CodeRabbit CLI review after independent clearance and run
+it only with owner authorization. Use the workspace CLI budget of up to four
+authorized calls per changeset, with the third and fourth reserved for
+unresolved findings or material fixes. Ask before a fifth. Report actual
+coverage and any excluded scope. Take edits from either CodeRabbit stage
+through validation and independent review within the same task budget.
+After independent clearance and a clean CLI result or owner-approved skip or
+acceptance, obtain any outstanding authorization and open the PR as a draft.
+The owner can use CodeRabbit's review checkbox on the draft when available,
+or mark the PR ready to trigger its configured review. Keep automatic draft
+reviews and reruns on pushes off. Report the actual bot result on its reviewed
+commit and consolidate actionable fixes through validation and independent
+review within the same task budget. Keep owner approval for PR creation,
+marking ready, merging and release.
+Keep separate owner approval for version changes.
 
 The coordinating agent may delegate clearly bounded work to subagents. It owns
 scope, integration, checks and review coordination. Review sessions must never
@@ -747,7 +759,7 @@ Use the host Codex workflow in [Remote development and review](#remote-developme
 for the fresh independent reviewer in `haci-change-review`. Keep the skill's
 applicable simplification, validation, `Agent-Review:` trailer and PR reporting
 steps, within this project's task scope. A trailer records completed steps.
-Any resulting head change requires a clean full review of the new head.
+Any resulting head change requires fresh clearance of the affected scope.
 Use that host workflow when the blueprint reminds you to obtain review before
 marking a PR ready. Use Codex for independent review at every stage and report
 any blocker to completing it. Keep the separate CodeRabbit gates.
