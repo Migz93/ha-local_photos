@@ -25,7 +25,13 @@ source "$SCRIPT_DIR/.lib/output.sh"
 run_hook "shell-check" "pre"
 
 log_header "Checking shell scripts with shellcheck"
-find script/ .devcontainer/ .agents/hooks/ -type f \( -name "*.sh" -o ! -name "*.*" \) -print0 | xargs -0 shellcheck -x
+find script/ .devcontainer/ .agents/hooks/ -not -path "script/hooks/*" -not -path ".devcontainer/hooks/*" -type f \( -name "*.sh" -o ! -name "*.*" \) -print0 | xargs -0 shellcheck -x
+
+# Hook fragments are sourced by Bash and need no shebang.
+mapfile -d '' -t hooks < <(find script/ .devcontainer/ -type f \( -path 'script/hooks/*.sh' -o -path '.devcontainer/hooks/*.sh' \) -print0)
+if ((${#hooks[@]})); then
+    shellcheck -x -s bash "${hooks[@]}"
+fi
 
 log_header "Checking shell script format with shfmt"
 find script/ .devcontainer/ .agents/hooks/ -type f \( -name "*.sh" -o ! -name "*.*" \) -print0 | xargs -0 shfmt -i 4 -d
