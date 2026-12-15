@@ -181,19 +181,30 @@ def test_a_renamed_package_is_neither_restored_nor_dropped(synced: Path) -> None
 
 
 @pytest.mark.unit
-def test_restores_pins_inside_inline_tool_tables(synced: Path) -> None:
-    """Restore the task's own tools and retain its changed environment values."""
-    base_env = 'env = { PORT = "8123" }\n'
-    synced_env = 'env = { PORT = "8000" }\n'
-    _write(synced, {"mise.toml": BASE["mise.toml"] + base_env})
+@pytest.mark.parametrize("tools_key", ["tools", '"tools"', "tasks.build.tools"])
+def test_restores_pins_inside_inline_tool_tables(synced: Path, tools_key: str) -> None:
+    """Restore nested tool versions while preserving task environment values."""
+
+    def config(node: str, renovate: str, port: str, version: str) -> tuple[str, str]:
+        dotted = tools_key.startswith("tasks.")
+        header = "" if dotted else "[tasks.build]\n"
+        env_key = "tasks.build.env" if dotted else "env"
+        tools = _dry_run_task(node, renovate).split("tools = ", 1)[1]
+        env = f'{env_key} = {{ PORT = "{port}", version = "{version}" }}\n'
+        return f"{header}{tools_key} = {tools}{env}", env
+
+    base, _ = config("24.24.0", "45.28.5", "8123", "3")
+    current, current_env = config("24.23.0", "45.14.2", "8000", "2")
+    expected, _ = config("24.24.0", "45.28.5", "8000", "2")
+    _write(synced, {"mise.toml": base})
     subprocess.run(["git", "commit", "--quiet", "-am", "test: task environment"], cwd=synced, check=True)
-    _write(synced, {"mise.toml": SYNCED["mise.toml"] + synced_env})
+    _write(synced, {"mise.toml": current})
 
     result = _guard(synced)
 
     mise = _read(synced, "mise.toml")
-    assert _dry_run_task("24.24.0", "45.28.5") in mise
-    assert synced_env in mise
+    assert mise == expected
+    assert current_env in mise
     assert "| `PORT` |" not in result.stdout
     assert "| `mise.toml` | `node` | 24.23.0 | 24.24.0 |" in result.stdout
     assert "| `mise.toml` | `npm:renovate` | 45.14.2 | 45.28.5 |" in result.stdout

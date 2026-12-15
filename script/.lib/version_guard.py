@@ -15,8 +15,11 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tomllib
 
 RENOVATE_CONFIG = Path(".github/renovate.json")
+
+TOML_KEY = r"""(?:"[^"\n]*"|'[^'\n]*'|[A-Za-z0-9_.:@/-])++"""
 
 # The managers Dependabot and Renovate both raise here, with Renovate's default file patterns. Each pattern names the
 # dependency (`key`), its version (`version`) and the text a restore replaces (`value`).
@@ -26,8 +29,8 @@ MANAGERS: dict[str, tuple[list[str], re.Pattern[str]]] = {
         # A key starts its line or follows the brace or comma of an inline table; its version is the string itself
         # or the `version` entry of a table, `key = { version = "1" }`. Key tokens do not consume the separator.
         re.compile(
-            r"""(?:^|[{,])[ \t]*(?P<key>(?:"[^"\n]*"|'[^'\n]*'|[A-Za-z0-9_.:@/-])++)[ \t]*=[ \t]*"""
-            r"""(?:\{[^{}\n]*?\bversion[ \t]*=[ \t]*)?(?P<value>"(?P<version>\d[^"\n]*)")""",
+            rf"""(?:^|[{{,])[ \t]*(?P<key>{TOML_KEY})[ \t]*=[ \t]*"""
+            r"""(?P<tool_options>\{[^{}\n]*?\bversion[ \t]*=[ \t]*)?(?P<value>"(?P<version>\d[^"\n]*)")""",
             re.MULTILINE,
         ),
     ),
@@ -52,7 +55,7 @@ PRE_RELEASE_ORDER = {"dev": 0, "a": 1, "alpha": 1, "b": 2, "beta": 2, "c": 3, "r
 TOML_STRING = re.compile(r""""[^"\n]*"|'[^'\n]*'""")
 TOML_TABLE = re.compile(r"^\[+(?P<table>[^\[\]\s].*?)\]+[ \t]*(?:#.*)?$", re.MULTILINE)
 
-TOML_INLINE_TOOLS = re.compile(r"^[ \t]*tools[ \t]*=")
+TOML_INLINE_OWNER = re.compile(rf"^[ \t]*(?P<key>{TOML_KEY})[ \t]*=")
 
 Occurrence = tuple[str, tuple[int, int], str]
 
@@ -129,6 +132,24 @@ def readers(settings: dict) -> list[Reader]:
     return found
 
 
+def toml_key_path(key: str) -> tuple[str, ...]:
+    """Interpret quoted and dotted paths using TOML's key syntax."""
+    try:
+        value = tomllib.loads(f"{key} = ''")
+    except tomllib.TOMLDecodeError:
+        return ()
+    parts: list[str] = []
+    while isinstance(value, dict):
+        ((part, value),) = value.items()
+        parts.append(part)
+    return tuple(parts)
+
+
+def mise_tools_table(path: tuple[str, ...]) -> bool:
+    """A workspace tools table or the tools table of a named task."""
+    return path == ("tools",) or (len(path) == 3 and path[0] == "tasks" and path[2] == "tools")
+
+
 def pins(text: str, reader: Reader) -> dict[str, list[Occurrence]]:
     """
     Return every pin a reader finds, in file order: (version, span of the value, value).
@@ -148,13 +169,19 @@ def pins(text: str, reader: Reader) -> dict[str, list[Occurrence]]:
             if "#" in unquoted:
                 continue
             table = next((header["table"] for header in reversed(tables) if header.start() < match.start()), "")
+            table_path = toml_key_path(table) if table else ()
             separator = text[match.start()]
             if separator in "{,":
                 # Only the first level of a tools inline table holds tool pins. Nested fields are tool options.
+                owner = TOML_INLINE_OWNER.match(before)
                 depth = unquoted.count("{") - unquoted.count("}")
-                if (table and not table.startswith("tasks.")) or not TOML_INLINE_TOOLS.match(before):
+                if not owner or not mise_tools_table(table_path + toml_key_path(owner["key"])):
                     continue
                 if depth != (1 if separator == "," else 0):
+                    continue
+            elif match["tool_options"]:
+                tool_path = table_path + toml_key_path(key)
+                if not mise_tools_table(tool_path[:-1]):
                     continue
             key = key.replace('"', "").replace("'", "")
             if key == "version" and table.startswith("tools."):
