@@ -379,13 +379,14 @@ _finish_run() {
 # script gets them whether or not the calling shell activated mise — an agent's shell, a cloud session and a git hook
 # usually have not. Without mise, or before the checkout trusts mise.toml, nothing changes.
 use_mise_env() {
-    local mise_bin script
+    local mise_bin script installed="$HOME/.local/bin/mise"
+    [[ -f mise.toml ]] || return 0
     mise_bin="$(command -v mise 2>/dev/null || true)"
-    if [[ -z $mise_bin && -x "$HOME/.local/bin/mise" ]]; then
-        mise_bin="$HOME/.local/bin/mise"
+    if [[ -z $mise_bin ]] || ! script="$(MISE_HIDE_UPDATE_WARNING=1 "$mise_bin" env -s bash 2>/dev/null)"; then
+        [[ $mise_bin != "$installed" && -x $installed ]] || return 0
+        script="$(PATH="$HOME/.local/bin:$PATH" MISE_HIDE_UPDATE_WARNING=1 "$installed" env -s bash 2>/dev/null)" || return 0
+        export PATH="$HOME/.local/bin:$PATH"
     fi
-    [[ -n $mise_bin && -f mise.toml ]] || return 0
-    script="$(MISE_HIDE_UPDATE_WARNING=1 "$mise_bin" env -s bash 2>/dev/null)" || return 0
     eval "$script"
     export _BLUEPRINT_MISE_ENV="$PWD"
 }

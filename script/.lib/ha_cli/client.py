@@ -160,6 +160,8 @@ def _owns_connection(pid: int, start_time: float, peer: tuple[str, int], client:
             and _tcp_endpoint(connection.raddr) == client
             for connection in process.net_connections(kind="tcp")
         )
+    except (PermissionError, psutil.AccessDenied) as err:
+        raise HaError("Cannot verify the development socket with this account — set HA_TOKEN", EXIT_AUTH) from err
     except OSError, psutil.Error:
         return False
 
