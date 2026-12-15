@@ -69,7 +69,8 @@ def passes(check: str, env: dict[str, str]) -> bool | None:
         )
     except subprocess.TimeoutExpired:
         return None
-    return None if result.returncode in (126, 127) else result.returncode == 0
+    # A check can report unavailable inputs explicitly with status 125.
+    return None if result.returncode in (125, 126, 127) else result.returncode == 0
 
 
 def main(argv: list[str]) -> int:

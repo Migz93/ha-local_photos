@@ -247,8 +247,10 @@ def major_tag_moved(pin: Pin, *, cached: bool = False) -> bool:
     if not MAJOR_TAG.fullmatch(pin.ref):
         return False
     installed = _installed_commit(pin.marketplace)
+    if not installed:
+        return False
     remote = remote_tags(pin.repo, cached=cached).get(pin.ref)
-    return bool(installed and remote and installed != remote)
+    return bool(remote and installed != remote)
 
 
 def claude_commands(pin: Pin, local: dict, installed: set[str], *, refresh: bool = False) -> list[list[str]]:

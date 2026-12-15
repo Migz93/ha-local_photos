@@ -135,7 +135,7 @@ release's notes too. Add them only after a yes; otherwise record the step as ski
 
 ## `built-on-topic` — 2026-12-08
 
-**Check:** `gh api "repos/{owner}/{repo}/topics" --jq '.names[]' | grep -qx built-on-ha-integration-blueprint`
+**Check:** `value=$(gh api "repos/{owner}/{repo}/topics" --jq '.names[]') || exit 125; grep -qx built-on-ha-integration-blueprint <<<"$value"`
 
 Integrations built from the blueprint can list themselves under a shared GitHub topic, so people find them among the
 many on GitHub. Ask the developer, and say that the topic is public, self-declared and no quality mark. Add it only
@@ -551,7 +551,7 @@ Move anything this repository added to its root `.gitignore` into `custom_compon
 
 ## `squash-pull-requests` — 2026-11-01
 
-**Check:** `gh api "repos/{owner}/{repo}" --jq '.allow_merge_commit == false' | grep -q true`
+**Check:** `value=$(gh api "repos/{owner}/{repo}" --jq '.allow_merge_commit == false') || exit 125; grep -q true <<<"$value"`
 
 The blueprint's `main` ruleset now takes every change through a pull request, admins included — squash by default,
 rebase for a pull request whose commits each pass the commit rules — and a new workflow `pr-title.yml` checks the
@@ -562,7 +562,7 @@ blueprint and record the step as skipped.
 
 ## `lint-and-test-check` — 2026-11-01
 
-**Check:** `! gh api "repos/{owner}/{repo}/rules/branches/main" --jq '.[].parameters.required_status_checks[]?.context' 2>/dev/null | grep -qx Ruff`
+**Check:** `value=$(gh api "repos/{owner}/{repo}/rules/branches/main" --jq '.[].parameters.required_status_checks[]?.context' 2>/dev/null) || exit 125; ! grep -qx Ruff <<<"$value"`
 
 The lint workflow's job is now called _Lint and test_ and also runs `script/type-check` and `script/test`. A ruleset
 or branch protection that still requires the old `Ruff` check waits for it forever and blocks every pull request:
@@ -570,7 +570,7 @@ replace it with `Lint and test` — `script/setup/github` does that for the `mai
 
 ## `repository-settings` — 2026-11-01
 
-**Check:** `gh api "repos/{owner}/{repo}/rulesets" --jq 'map(.name) | index("main") != null' | grep -q true`
+**Check:** `value=$(gh api "repos/{owner}/{repo}/rulesets" --jq 'map(.name) | index("main") != null') || exit 125; grep -q true <<<"$value"`
 
 Run `script/setup/github --dry-run`, show the developer what it would change, and run it without the flag once they
 agree. It turns on Dependabot alerts and, on a public repository, secret scanning and push protection, and imports the
