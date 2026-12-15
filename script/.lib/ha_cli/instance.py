@@ -108,7 +108,13 @@ def run_state(lock_file: Path | None = None) -> RunState:
 
 def stop_development_instances(config_root: Path) -> None:
     """Signal only Home Assistant processes holding this checkout's configuration locks."""
-    for lock in (Path("config/.ha_run.lock"), *config_root.glob("*/.ha_run.lock")):
+    checkout = Path.cwd()
+    default_config = checkout / "config"
+    config_root = config_root.absolute()
+    for root in (default_config, config_root):
+        if not root.is_relative_to(checkout) or root.resolve() != root:
+            raise RuntimeError(f"Refusing to stop Home Assistant through a linked configuration root: {root}")
+    for lock in (default_config / ".ha_run.lock", *config_root.glob("*/.ha_run.lock")):
         if lock.is_symlink() or lock.parent.is_symlink():
             continue
         state = run_state(lock)
@@ -119,7 +125,7 @@ def stop_development_instances(config_root: Path) -> None:
         argv = subprocess.run(
             ["ps", "-ww", "-p", str(state.pid), "-o", "command="], capture_output=True, text=True, check=False
         )
-        suffix = f" --config {lock.parent.resolve()} --debug"
+        suffix = f" --config {lock.parent} --debug"
         executable, marker, tail = argv.stdout.strip().rpartition(suffix)
         if (
             argv.returncode
