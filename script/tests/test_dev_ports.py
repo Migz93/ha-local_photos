@@ -210,8 +210,18 @@ def test_script_ha_takes_ha_url_then_the_recorded_port_then_8123(
     assert client.default_url() == "http://127.0.0.1:8123"
 
     (tmp_path / ".local").mkdir()
-    (tmp_path / ".local" / "ha-develop.json").write_text('{"port": 8125}\n', encoding="utf-8")
-    assert client.default_url() == "http://127.0.0.1:8125"
+    record = tmp_path / ".local" / "ha-develop.json"
+    record.write_text('{"config_dir": "config", "port": 8125}\n', encoding="utf-8")
+    assert client.default_url() == "http://127.0.0.1:8123"
+
+    (tmp_path / "config").mkdir()
+    with (tmp_path / "config" / ".ha_run.lock").open("w", encoding="utf-8") as lock:
+        lock.write('{"pid": 1234, "start_ts": 1}')
+        lock.flush()
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert client.default_url() == "http://127.0.0.1:8125"
+        record.write_text('{"config_dir": "different-config", "port": 8125}\n', encoding="utf-8")
+        assert client.default_url() == "http://127.0.0.1:8123"
 
     monkeypatch.setenv("HA_URL", "http://homeassistant.test:8123")
     assert client.default_url() == "http://homeassistant.test:8123"

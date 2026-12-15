@@ -85,7 +85,7 @@ fi
 activate_venv
 ha_envs_notice
 SLOT="$(ha_current_slot)"
-CONFIG_PATH="${PWD}/${HA_CONFIG_DIR}"
+CONFIG_PATH="$(pwd -P)/${HA_CONFIG_DIR}"
 HA_RUNNING_VERSION="$(python3 -c 'from homeassistant.const import __version__; print(__version__)')"
 DEV_PORTS="$SCRIPT_DIR/.lib/dev_ports.py"
 

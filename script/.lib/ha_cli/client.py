@@ -59,18 +59,24 @@ class HaError(Exception):
         self.status = status
 
 
-def default_url() -> str:
-    """Return HA_URL, else the instance on the port script/develop recorded, else on 8123."""
-    if url := os.environ.get("HA_URL"):
-        return url
+def _active_development_port() -> int | None:
+    """Return the recorded endpoint only while the matching configuration has a live instance."""
     recorded = develop_run()
     config_dir = recorded.get("config_dir")
-    port = (
-        recorded.get("port")
-        if isinstance(config_dir, str) and Path(config_dir).resolve() == CONFIG_DIR.resolve() and run_state().running
-        else None
-    )
-    return f"http://127.0.0.1:{port if isinstance(port, int) else DEFAULT_PORT}"
+    if not isinstance(config_dir, str) or Path(config_dir).resolve() != CONFIG_DIR.resolve():
+        return None
+    state = run_state()
+    if not state.running or not isinstance(state.pid, int) or state.pid <= 1:
+        return None
+    port = recorded.get("port", DEFAULT_PORT)
+    return port if isinstance(port, int) and 0 < port < 65536 else None
+
+
+def default_url() -> str:
+    """Return HA_URL, else the running development endpoint, else the default address."""
+    if url := os.environ.get("HA_URL"):
+        return url
+    return f"http://127.0.0.1:{_active_development_port() or DEFAULT_PORT}"
 
 
 def unreachable(url: str) -> HaError:
@@ -113,8 +119,13 @@ async def _require_running_dev_instance(
     _session: aiohttp.ClientSession, _context: object, params: aiohttp.TraceRequestStartParams
 ) -> None:
     """Do not send an implicit local token after this checkout's instance has stopped."""
-    if not run_state().running:
+    port = _active_development_port()
+    if port is None:
         raise unreachable(str(params.url))
+    if params.url.host not in LOCAL_HOSTS or params.url.port != port:
+        raise HaError(
+            "The endpoint differs from this checkout's development instance — check HA_URL or set HA_TOKEN", EXIT_AUTH
+        )
 
 
 async def _reject_dev_token_redirect(

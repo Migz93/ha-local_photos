@@ -19,6 +19,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import subprocess
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -65,6 +66,10 @@ def run_lock() -> Generator[bool]:
         except BlockingIOError:
             yield False
         else:
+            # A maintenance lock must never advertise the previous process as its owner.
+            handle.seek(0)
+            handle.truncate()
+            handle.flush()
             yield True
 
 
@@ -106,6 +111,19 @@ def stop_development_instances(config_root: Path) -> None:
             continue
         if not isinstance(state.pid, int) or state.pid <= 1:
             raise RuntimeError(f"Cannot identify the running Home Assistant for {lock.parent}")
+        argv = subprocess.run(
+            ["ps", "-ww", "-p", str(state.pid), "-o", "command="], capture_output=True, text=True, check=False
+        )
+        suffix = f" --config {lock.parent.resolve()} --debug"
+        executable, marker, tail = argv.stdout.strip().rpartition(suffix)
+        if (
+            argv.returncode
+            or not executable
+            or not marker
+            or tail
+            or Path(executable.rsplit(maxsplit=1)[-1]).name != "hass"
+        ):
+            raise RuntimeError(f"The lock for {lock.parent} does not identify a Home Assistant development process")
         try:
             os.kill(state.pid, signal.SIGTERM)
         except ProcessLookupError:
