@@ -103,9 +103,10 @@ def run_state(lock_file: Path | None = None) -> RunState:
     try:
         info = json.loads(raw)
         started = datetime.fromtimestamp(float(info["start_ts"]), tz=UTC)
-    except ValueError, KeyError, TypeError:
+    except ValueError, KeyError, TypeError, OverflowError, OSError:
         return RunState(running=True)
-    return RunState(running=True, pid=info.get("pid"), started=started)
+    pid = info.get("pid")
+    return RunState(running=True, pid=pid if type(pid) is int else None, started=started)
 
 
 def is_unlinked_checkout_path(path: Path) -> bool:
