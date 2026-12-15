@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # script/test: Run project tests
 #
@@ -33,6 +33,7 @@ source "$SCRIPT_DIR/.lib/integration.sh"
 source "$SCRIPT_DIR/.lib/ha_envs.sh"
 
 activate_venv
+ha_envs_require_minimum
 ha_envs_notice
 
 # Parse coverage flags

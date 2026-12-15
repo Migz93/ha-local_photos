@@ -146,7 +146,7 @@ def test_apply_is_idempotent(repo: Path) -> None:
 @pytest.mark.unit
 def test_refuses_while_initialize_script_exists(repo: Path) -> None:
     """The blueprint and uninitialised copies are never pruned."""
-    (repo / "initialize.sh").write_text("#!/bin/bash\n", encoding="utf-8")
+    (repo / "initialize.sh").write_text("#!/usr/bin/env bash\n", encoding="utf-8")
 
     result = _run(repo, "--apply")
 
@@ -204,7 +204,7 @@ def test_an_unknown_base_stops_before_changing_anything(repo: Path) -> None:
 @pytest.mark.unit
 def test_initialize_removes_the_blueprints_own_copies(repo: Path) -> None:
     """initialize.sh prunes the blueprint's FUNDING.yml although the blueprint's .templatesyncignore lists it."""
-    (repo / "initialize.sh").write_text("#!/bin/bash\n", encoding="utf-8")
+    (repo / "initialize.sh").write_text("#!/usr/bin/env bash\n", encoding="utf-8")
 
     result = _run(repo, "--allow-uninitialized", "--apply")
 
@@ -242,6 +242,30 @@ def test_the_catalogue_row_of_a_retired_skill_goes(repo: Path) -> None:
     assert (repo / SECTION_FILE).read_text(
         encoding="utf-8"
     ) == "| [`blueprint-tooling`](blueprint-tooling/SKILL.md) | tools |\n"
+
+
+ONE_TIME = (
+    "| [`blueprint-tooling`](blueprint-tooling/SKILL.md) | tools |\n\n"
+    "`blueprint-scaffold` and `blueprint-import` are one-time skills: each ends with a step that removes itself once its\n"
+    "job is done. Leaving them in place costs context in every later session.\n\n"
+    "## Naming\n"
+)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("kept", [None, "blueprint-import"])
+def test_the_one_time_skills_paragraph_goes_with_both_skills(repo: Path, kept: str | None) -> None:
+    """After both one-time skills removed themselves, the synced catalogue's paragraph about them goes too."""
+    (repo / SECTION_FILE).write_text(ONE_TIME, encoding="utf-8")
+    if kept:
+        (repo / ".agents" / "skills" / kept).mkdir(parents=True)
+
+    assert _run(repo, "--apply").returncode == 0
+    text = (repo / SECTION_FILE).read_text(encoding="utf-8")
+    assert ("one-time skills" in text) is bool(kept)
+    assert text.endswith("## Naming\n")
+    if not kept:
+        assert text == "| [`blueprint-tooling`](blueprint-tooling/SKILL.md) | tools |\n\n## Naming\n"
 
 
 BLUEPRINT_PRETTIERIGNORE = "config/\nCHANGELOG.md\n"

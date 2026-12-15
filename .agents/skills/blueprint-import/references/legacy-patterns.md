@@ -26,20 +26,20 @@ Two more that do not raise a warning and are easy to miss:
 - **`async_config_entry_first_refresh()` missing** — an integration that calls `async_refresh()` during setup does not
   fail the entry cleanly when the device is offline.
 
-## If the source is the upstream `ludeeus/integration_blueprint`
+## If the source started from a template
 
-That template and this one share ancestry, which creates two specific traps:
+Two traps:
 
-- **Class names collide.** Both use the same `{ClassPrefix}` naming for the API client, coordinator and base entity.
-  After `initialize.sh` has renamed the blueprint's classes, an imported file can define a class with the identical
-  name in a different module. Replace the generated `custom_components/<domain>/` wholesale; never merge the two
-  file by file.
-- **The layout is flat.** `api.py`, `coordinator.py`, `entity.py`, `data.py` and one module per platform sit at the
-  top level. That is valid — it becomes the phase 5 restructuring work, and is not a reason to touch it in phase 2.
+- **Class names collide.** The source may use the same `{ClassPrefix}` naming for the API client, coordinator and base
+  entity. After `initialize.sh` has renamed the blueprint's classes, an imported file can define a class with the
+  identical name in a different module. Replace the generated `custom_components/<domain>/` wholesale; never merge the
+  two file by file.
+- **The layout is often flat.** `api.py`, `coordinator.py`, `entity.py`, `data.py` and one module per platform sit at
+  the top level. That is valid — it becomes the phase 5 restructuring work, and is not a reason to touch it in phase 2.
 
-Depending on the vintage of the fork, also expect: `hass.data[DOMAIN]` instead of `runtime_data`, no `icons.json`,
+Depending on the vintage of the copy, also expect: `hass.data[DOMAIN]` instead of `runtime_data`, no `icons.json`,
 no `diagnostics.py`, no `repairs.py`, no `quality_scale` in the manifest, and no tests at all beyond the ones the
-template shipped.
+source template shipped.
 
 ## What must survive all of it
 

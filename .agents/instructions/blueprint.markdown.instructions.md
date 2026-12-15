@@ -28,7 +28,12 @@ and `**bold**`.
 
 The Marketplace shows `README.md` without what lies between `<!-- ha-marketplace:exclude-start -->` and
 `<!-- ha-marketplace:exclude-end -->`. Every start has its end (`tests/test_readme_markers.py`), and visible text never
-refers to excluded text. What goes where: `haci-marketplace`.
+refers to excluded text. The H1, the install section (Quick Start in the template) and the author line go inside
+exclude blocks too: the repository page already shows them. What goes where: `haci-marketplace`.
+
+With a minimum of 2026.11 or later in `hacs.json`, name and link only the Marketplace as the way to install:
+`my.home-assistant.io/redirect/marketplace_repository/`, never `hacs_repository`, and no text that switches the store
+name by Home Assistant version.
 
 ## Structure
 
@@ -58,7 +63,9 @@ what does not apply: supported and unsupported devices, prerequisites, configura
 functionality, triggers, conditions and actions, examples, data updates, known limitations, troubleshooting, and
 removing the integration. Most of these answer a Quality Scale `docs-*` rule — `docs-data-update`,
 `docs-known-limitations`, `docs-troubleshooting`, `docs-removal-instructions` and the rest — so a missing section is
-usually a missing rule. Which file meets which rule here:
+usually a missing rule. Which file meets which rule in the blueprint's default layout — a project whose user
+documentation lives elsewhere, such as its own documentation site, names its own pages for these rules in `AGENTS.md`,
+and that mapping wins over this table:
 
 | Rules                                                                                                                           | Where                                                      |
 | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |

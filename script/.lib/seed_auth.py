@@ -18,8 +18,13 @@ A fresh config directory has no account to mint for. Unless `HA_DEV_USER=0`,
 this module then creates the owner the onboarding would, through the same
 calls (`HassAuthProvider.async_add_auth`, `AuthManager.async_create_user`,
 `async_link_user`): user `dev` by default, with a random password written to
-`config/.storage/dev_password`, and marks the onboarding steps done. A config
-directory that already has any user is never given another one.
+`config/.storage/dev_password`, and marks the onboarding steps done. The
+onboarding's location step is filled from the machine this runs on: its time
+zone (`TZ`, else `/etc/localtime`, else `/etc/timezone`, else UTC) and the country tzdata assigns that
+zone. Only a zone with a country spares the "country not configured" repair; a
+UTC host, as the dev container is by default, still gets it. A location stored
+in `core.config` before the owner is created is left as it is. A config directory
+that already has any user is never given another one.
 
 Called by `script/setup/seed-auth`, which maps the exit codes below onto the
 project's logging helpers.
@@ -27,9 +32,9 @@ project's logging helpers.
 
 import argparse
 import asyncio
-from contextlib import contextmanager
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
-import fcntl
+from importlib.resources import files
 import json
 import os
 from pathlib import Path
@@ -38,7 +43,7 @@ import sys
 import tempfile
 from typing import TYPE_CHECKING
 
-from ha_cli.instance import CONFIG_DIR, LOCK_FILE
+from ha_cli.instance import CONFIG_DIR, run_lock
 
 from homeassistant.auth import auth_manager_from_config
 from homeassistant.auth.const import GROUP_ID_ADMIN
@@ -49,12 +54,12 @@ from homeassistant.components.onboarding.const import STEPS as ONBOARDING_STEPS
 from homeassistant.config_entries import ConfigEntries
 from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.core_config import ConfigSource
+from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
-
     from homeassistant.auth.models import User
 
 # Exit codes — the contract with script/setup/seed-auth.
@@ -115,23 +120,6 @@ def token_is_usable() -> bool:
     return remaining > ROTATE_BEFORE_DAYS * 86400
 
 
-@contextmanager
-def run_lock() -> Generator[bool]:
-    """Hold Home Assistant's single-instance lock, yielding whether we got it.
-
-    `homeassistant.runner.ensure_single_execution` takes the same `flock` on the
-    same file, so holding it means Home Assistant cannot start underneath us,
-    and failing to take it means Home Assistant is already running.
-    """
-    with LOCK_FILE.open("a+", encoding="utf-8") as handle:
-        try:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            yield False
-        else:
-            yield True
-
-
 async def load_hass() -> HomeAssistant:
     """Boot the minimum of Home Assistant needed to reach the auth store.
 
@@ -161,8 +149,66 @@ async def pick_user(hass: HomeAssistant) -> User | None:
     return None
 
 
-async def create_owner(hass: HomeAssistant, username: str) -> User:
+def host_time_zone() -> str:
+    """Return the IANA name of this machine's time zone, or UTC when it has none.
+
+    Blocking: reads /etc and may load a zone from disk, so it runs in the executor.
+    """
+    candidates = [os.environ.get("TZ", "").removeprefix(":")]
+    localtime = Path("/etc/localtime")
+    if localtime.is_symlink():
+        candidates.append(str(localtime.readlink()).rpartition("zoneinfo/")[2])
+    with suppress(OSError):
+        candidates.append(Path("/etc/timezone").read_text(encoding="utf-8").strip())
+    names = (name.removeprefix("posix/").removeprefix("right/") for name in candidates)
+    return next((name for name in names if name and dt_util.get_time_zone(name)), "UTC")
+
+
+def tzdata_text(name: str) -> str:
+    """Return a text file of the tzdata the zones come from, or an empty string when there is none."""
+    try:
+        try:
+            return files("tzdata.zoneinfo").joinpath(name).read_text(encoding="utf-8")
+        except ModuleNotFoundError:
+            return Path("/usr/share/zoneinfo", name).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def country_of(time_zone: str) -> str | None:
+    """Return the ISO 3166 country tzdata's zone.tab assigns to time_zone, if any.
+
+    An alias such as US/Eastern is followed through the links in tzdata.zi. Blocking, like host_time_zone().
+    """
+    countries: dict[str, str] = {}
+    for line in tzdata_text("zone.tab").splitlines():
+        row = line.split("\t")
+        if not line.startswith("#") and len(row) > 2:
+            countries.setdefault(row[2], row[0])
+    if time_zone in countries:
+        return countries[time_zone]
+    links = {
+        fields[2]: fields[1]
+        for fields in (line.split() for line in tzdata_text("tzdata.zi").splitlines())
+        if len(fields) == 3 and fields[0] == "L"
+    }
+    seen = set()
+    while time_zone not in countries and time_zone in links and time_zone not in seen:
+        seen.add(time_zone)
+        time_zone = links[time_zone]
+    return countries.get(time_zone)
+
+
+def host_location() -> tuple[str, str | None]:
+    """Return this machine's time zone and the country it belongs to."""
+    time_zone = host_time_zone()
+    return time_zone, country_of(time_zone)
+
+
+async def create_owner(hass: HomeAssistant, username: str) -> tuple[User, bool]:
     """Create the owner account the onboarding's user step would, and mark the onboarding done.
+
+    Returns the user and whether the location came from this machine rather than a stored core.config.
 
     The password is random and lands only in PASSWORD_FILE: the instance may be reachable from the network.
     """
@@ -177,7 +223,12 @@ async def create_owner(hass: HomeAssistant, username: str) -> User:
     await hass.auth.async_link_user(user, await provider.async_get_or_create_credentials({"username": username}))
     write_private(PASSWORD_FILE, password + "\n")
     await Store(hass, ONBOARDING_VERSION, ONBOARDING_KEY, private=True).async_save({"done": list(ONBOARDING_STEPS)})
-    return user
+    await asyncio.gather(hass.config.async_load(), ir.async_load(hass))
+    if hass.config.config_source is ConfigSource.STORAGE:
+        return user, False
+    time_zone, country = await hass.async_add_executor_job(host_location)
+    await hass.config.async_update(time_zone=time_zone, country=country)
+    return user, True
 
 
 async def run(client_name: str, lifespan_days: int, revoke: bool, dev_user: str | None) -> int:
@@ -186,9 +237,11 @@ async def run(client_name: str, lifespan_days: int, revoke: bool, dev_user: str 
     try:
         user = await pick_user(hass)
         created = None
+        location_set = False
         users = await hass.auth.async_get_users()
         if user is None and not revoke and dev_user and all(other.system_generated for other in users):
-            user = created = await create_owner(hass, dev_user)
+            user, location_set = await create_owner(hass, dev_user)
+            created = user
         if user is None:
             print("no active administrator account in the auth store")
             return EXIT_NOT_ONBOARDED
@@ -238,6 +291,8 @@ async def run(client_name: str, lifespan_days: int, revoke: bool, dev_user: str 
         verb = "Rotated" if removed else "Minted"
         if created is not None:
             print(f"Created the owner account {dev_user} (password in {PASSWORD_FILE}) and skipped the onboarding")
+            location = f"time zone {hass.config.time_zone} and country {hass.config.country or 'none'}"
+            print(f"Set the {location}" if location_set else f"Kept the stored {location}")
         print(f"{verb} development token for {user.name}, valid until {expires_at:%Y-%m-%d %H:%M} UTC")
         return EXIT_MINTED
     finally:

@@ -54,10 +54,7 @@ jobs:
             exit 0
           fi
           head=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" --jq .head.sha)
-          if ! git fetch --quiet origin "pull/${pr}/head"; then
-            echo "Could not inspect the merged PR ref - running all checks"
-            exit 0
-          fi
+          git fetch --quiet origin "pull/${pr}/head"
           passed=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${head}/check-runs?check_name=Lint%20and%20test" \
             --jq '[.check_runs[] | select(.conclusion == "success")] | length')
           if [[ "$(git rev-parse "${SHA}^{tree}")" == "$(git rev-parse "FETCH_HEAD^{tree}")" && "${passed}" -gt 0 ]]; then
@@ -90,7 +87,7 @@ jobs:
 
       - name: Set up mise
         if: steps.tested.outputs.done != 'true'
-        uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
           version: "2026.12.6"

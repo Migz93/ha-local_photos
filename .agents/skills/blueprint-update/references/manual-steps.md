@@ -4,6 +4,269 @@ What an integration repository has to do by hand because template sync cannot do
 for the `skipped` list in `.agents/blueprint-update.json`, the date it entered the blueprint, and a check that passes
 once it is done. Run the check from the repository root.
 
+## `native-windows-unsupported` — 2026-12-14
+
+**Check:** `grep -qs 'No native Windows' AGENTS.md`
+
+Every script under `script/` now stops on native Windows, and the session hook and bootstrap report a checkout that
+holds plain files where the repository has symlinks. `AGENTS.md` and `docs/` are not synced:
+
+1. In _Outside the dev container_ in `AGENTS.md`, add the blueprint's **No native Windows** line. Keep the file
+   within 32 KiB (`agents-md-codex-limit`).
+2. Where `docs/development/LOCAL_SETUP.md` exists, take over its _Windows_ section from the blueprint and drop the
+   older sentence about WSL2 under _On your own machine_.
+
+## `logic-and-sources-layout` — 2026-12-13
+
+**Check:** `grep -qs '^- .logic/. ' AGENTS.md && grep -qs 'coordinator/sources/' AGENTS.md && script/architecture-check >/dev/null`
+
+The package list gained `logic/`, for a data model and computation without Home Assistant, and `coordinator/sources/`,
+for one adapter per source in an integration with several. Both are optional, and `api/` and `logic/` must now import
+nothing from `homeassistant` or the rest of the integration, which `script/architecture-check` enforces. `AGENTS.md`
+is not synced:
+
+1. In _Integration Structure_, add the `logic/` line and the `coordinator/sources/` note from the blueprint's
+   `AGENTS.md`, and to the unique-ID contract the sentence pointing to `blueprint.config_flow` for a source with no
+   device and no account. Keep the file within 32 KiB (`agents-md-codex-limit`).
+2. Run `script/architecture-check`. A client in `api/` that imports Home Assistant moves that code into the
+   coordinator, and a constant it takes from `const.py` moves into `api/`; computation found in `coordinator/` or
+   `utils/` that needs no Home Assistant can move to `logic/` now or later.
+
+## `readme-marketplace-page` — 2026-12-13
+
+**Check:** `awk 'NF { print; exit }' README.md | grep -q 'ha-marketplace:exclude-start'`
+
+The Marketplace's repository page already shows the name, description and author and installs the integration itself,
+so the README leaves those parts out there. `README.md` is never synced; copy the placement from the blueprint's
+`README.template.md`:
+
+1. Put the H1, a header logo and any intro paragraph that only repeats the repository description inside the first
+   exclude block, so the README starts with `<!-- ha-marketplace:exclude-start -->`.
+2. Mark the whole Quick Start section, or the install section under its own name, as one block, and the
+   "Made with ❤️ by" line as another.
+3. A prerequisite only Quick Start names, such as an access token or a specific device, goes into a visible section,
+   for example the _During Setup_ table.
+
+Keep the AI development note, affiliation notices and documentation links visible.
+
+## `agents-md-codex-limit` — 2026-12-08
+
+**Check:** `test "$(wc -c < AGENTS.md)" -le 32768`
+
+Codex loads 32 KiB of project instructions and cuts off the rest, so everything after that point of `AGENTS.md` never
+reaches it. Rules that must hold before any skill loads — committing, pushing, breaking changes, posting — usually sit
+in that tail. `.codex/config.toml`, which template sync delivers, raises the limit to 64 KiB, but Codex reads it only
+in a project it trusts. To make the file fit without it:
+
+1. Compare `wc -c AGENTS.md` with 32768. Where it is longer, run `script/second-review` or ask an agent to review the
+   file for text that duplicates a skill, an instructions file or `AI_POLICY.md`, and cut that.
+2. Take the blueprint's `AGENTS.md` as the model: its routing table is two tables, its agent plugins list and the
+   _Outside the dev container_ and _Home Assistant test instance_ sections are short, and long procedures live in the
+   skills they point to. Keep every rule that must hold before a skill loads.
+
+A repository that is content with the raised limit records the step as skipped.
+
+## `pr-title-body-edit` — 2026-12-08
+
+**Check:** `! grep -qs 'changes\.title' .github/workflows/pr-title.yml`
+
+Editing a pull request's description cancelled a running `PR title` check and skipped the new one, which counts as
+passed, so the title went unchecked. The fixed `pr-title.yml` reaches a repository through the sync only with
+`TEMPLATE_SYNC_TARGET_PAT`; without one, copy it from the blueprint.
+
+## `readme-action-examples` — 2026-12-08
+
+**Check:** `! grep -qsE '^## Custom Services[[:space:]]*$|(^|[^a-z0-9_])service: [a-z0-9_]+\.(reload_data|example_action)([^a-z0-9_]|$)' README.md && { ! grep -qsE '[a-z0-9_]\.reload_data([^a-z0-9_]|$)' README.md || grep -qs '^reload_data:' custom_components/*/services.yaml; } && { ! grep -qsE '[a-z0-9_]\.example_action([^a-z0-9_]|$)' README.md || grep -qs '^example_action:' custom_components/*/services.yaml; }`
+
+The README template showed action examples that do not work as written, and the Marketplace shows the README to users.
+`README.md` is never synced, so only new repositories get the corrected text:
+
+1. Compare the actions `README.md` names with `custom_components/<domain>/services.yaml`. Describe only actions that
+   file defines, with their required fields; remove the others, `<domain>.example_action` and `<domain>.reload_data`
+   included. Where the integration has no actions, remove the section.
+2. In the YAML examples, write `action:` where they say `service:`, and call the section _Custom Actions_.
+
+For an integration that still has the blueprint's `refresh_data`, copy its example, with `config_entry_id`, from the
+blueprint's `README.template.md`.
+
+## `codeql-port-probe-alert` — 2026-12-08
+
+**Check:** `open="$(gh api --paginate 'repos/{owner}/{repo}/code-scanning/alerts?state=open&per_page=100' --jq '.[] | select(.rule.id == "py/bind-socket-all-network-interfaces" and .most_recent_instance.location.path == "script/.lib/dev_ports.py") | .number')" && test -z "$open"`
+
+CodeQL reports `script/.lib/dev_ports.py` for binding all network interfaces. This is a false positive: the bind only
+tests whether a port is taken, and no inline comment closes the alert. Ask the developer, then dismiss it as
+"false positive" under Security > Code scanning. A repository without code scanning records the step as skipped.
+
+## `sync-manual-steps-notice` — 2026-12-08
+
+**Check:** `test -f .github/workflows/template-sync-manual-steps.yml`
+
+A new workflow comments on each template sync pull request which of these steps are still open. It reaches a repository
+through the sync only with `TEMPLATE_SYNC_TARGET_PAT`; without one, copy it from the blueprint. It follows the sync
+workflow by name, and finds its pull request by the label `template-sync` and the branch prefix `chore/template_sync`,
+so keep all three, or change them in both. `template-sync.yml` needs no change.
+
+## `readme-seals` — 2026-12-08
+
+**Check:** `grep -qs 'docs/blueprint/BUILT_ON.md' README.md`
+
+The blueprint offers two optional seals, [explained on its own page](https://github.com/jpawlowski/ha-integration-blueprint/blob/main/docs/blueprint/BUILT_ON.md).
+A new repository is asked by `initialize.sh`; an existing one is not, and the sync touches neither file. Ask the
+developer, and say that the seals are self-declared, load from the blueprint's repository and appear under every
+release's notes too. Add them only after a yes; otherwise record the step as skipped.
+
+1. Put this block under the title of `README.md`. The sentence is the developer's to change or drop; the seals stay
+   unchanged:
+
+   <!-- prettier-ignore -->
+   ```html
+   <!-- blueprint-origin:start -->
+   <!-- Optional: move or delete this block. If you keep the seals, leave them unchanged; the sentence is yours.
+        The release notes get them from .github/release-notes/footer.md. -->
+   <a href="https://github.com/jpawlowski/ha-integration-blueprint/blob/main/docs/blueprint/BUILT_ON.md#cared-for">
+     <picture>
+       <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jpawlowski/ha-integration-blueprint/main/docs/blueprint/assets/cared-for-dark.svg">
+       <img src="https://raw.githubusercontent.com/jpawlowski/ha-integration-blueprint/main/docs/blueprint/assets/cared-for-light.svg" alt="Cared for by a person" width="120" height="120" align="right">
+     </picture>
+   </a>
+   <a href="https://github.com/jpawlowski/ha-integration-blueprint/blob/main/docs/blueprint/BUILT_ON.md#built-to-last">
+     <picture>
+       <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jpawlowski/ha-integration-blueprint/main/docs/blueprint/assets/built-to-last-dark.svg">
+       <img src="https://raw.githubusercontent.com/jpawlowski/ha-integration-blueprint/main/docs/blueprint/assets/built-to-last-light.svg" alt="Built to last, HA Blueprint" width="120" height="120" align="right">
+     </picture>
+   </a>
+
+   AI tools help build this. Deciding what goes in and keeping it working still takes a person's time.
+   <!-- blueprint-origin:end -->
+   ```
+
+2. Unless `.github/release-notes/footer.md` shows the seals already, append this to it, after a blank line where the
+   file has text:
+
+   <!-- prettier-ignore -->
+   ```html
+   <a href="https://github.com/jpawlowski/ha-integration-blueprint/blob/main/docs/blueprint/BUILT_ON.md#built-to-last">
+     <picture>
+       <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jpawlowski/ha-integration-blueprint/main/docs/blueprint/assets/built-to-last-dark.svg">
+       <img src="https://raw.githubusercontent.com/jpawlowski/ha-integration-blueprint/main/docs/blueprint/assets/built-to-last-light.svg" alt="Built to last, HA Blueprint" width="96" height="96">
+     </picture>
+   </a>
+   <a href="https://github.com/jpawlowski/ha-integration-blueprint/blob/main/docs/blueprint/BUILT_ON.md#cared-for">
+     <picture>
+       <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jpawlowski/ha-integration-blueprint/main/docs/blueprint/assets/cared-for-dark.svg">
+       <img src="https://raw.githubusercontent.com/jpawlowski/ha-integration-blueprint/main/docs/blueprint/assets/cared-for-light.svg" alt="Cared for by a person" width="96" height="96">
+     </picture>
+   </a>
+   ```
+
+## `side-by-side-instances` — 2026-12-08
+
+**Check:** `! grep -q 'debugpy\.\*5678' AGENTS.md && { ! grep -qs '^debugpy:' config/configuration.yaml || grep -qs 'HA_DEBUGPY_PORT' config/configuration.yaml; }`
+
+`script/develop` now takes the next free port when 8123 or 5678 is taken, so several checkouts can run Home Assistant
+at once, and stops only its own instance. The sync brings the scripts; `config/` and `AGENTS.md` are excluded from it:
+
+1. Under `debugpy:` in `config/configuration.yaml`, add `port: !env_var HA_DEBUGPY_PORT 5678`. Without it debugpy
+   stays on 5678.
+2. In `AGENTS.md` › _Home Assistant test instance_, remove the force-restart line with `pkill`, which stops every
+   checkout's instance: `script/develop` alone restarts. `script/blueprint-update` shows the blueprint's wording.
+
+## `built-on-topic` — 2026-12-08
+
+**Check:** `gh api "repos/{owner}/{repo}/topics" --jq '.names[]' | grep -qx built-on-ha-integration-blueprint`
+
+Integrations built from the blueprint can list themselves under a shared GitHub topic, so people find them among the
+many on GitHub. Ask the developer, and say that the topic is public, self-declared and no quality mark. Add it only
+after a yes; this keeps the topics already there and changes no other setting:
+
+```bash
+gh repo edit --add-topic built-on-ha-integration-blueprint
+```
+
+On a no, or for a private repository, record the step as skipped.
+
+## `marketplace-only` — 2026-12-07
+
+**Check:** `! grep -qs '^HA_INSTALL_HACS=' .devcontainer/.env && ! grep -q '"hacs":' hacs.json && ! grep -qsE 'hacsbadge|hacs_repository|### Via HACS' README.md docs/user/GETTING_STARTED.md && ! grep -q 'publishing-through-hacs-here' AGENTS.md`
+
+From Home Assistant 2026.11 the Marketplace is built in, so the blueprint no longer serves HACS before it. The sync
+removes the HACS install from `script/setup/setup`; these files are yours. A repository that stays below 2026.11
+(`HA_BLUEPRINT_FLOOR_ACCEPTED`) does step 3, records this step as skipped, and
+installs HACS into its development instance from `script/hooks/setup/setup.post.sh` where it needs it.
+
+1. Remove the `"hacs"` key from `hacs.json`, and `HA_INSTALL_HACS` from `.devcontainer/.env`.
+2. In `README.md` and `docs/user/`, remove the HACS badge and the instructions for installing through HACS. Keep or
+   add one sentence that an installation made through HACS earlier carries over to the Marketplace on its own. Link
+   `my.home-assistant.io/redirect/marketplace_repository/`, never `hacs_repository`.
+3. In `AGENTS.md`, change the link `#publishing-through-hacs-here` to `#publishing-in-the-marketplace-here`; the
+   section in `blueprint-release` was renamed.
+
+## `local-bootstrap-in-hook` — 2026-12-07
+
+**Check:** `! grep -q 'only reports a checkout that still' AGENTS.md && ! grep -qsE 'reports a checkout that still|tells the agent when the checkout still needs' docs/development/AI_AGENTS.md docs/development/LOCAL_SETUP.md`
+
+On a developer's own machine with mise or uv installed, the session-start hook now runs `script/setup/bootstrap` in
+the background for a checkout without a venv, such as each new worktree an agent opens, instead of only telling the
+agent to run it. The sync brings the hook; `AGENTS.md` and `docs/` are excluded from it:
+
+1. In `AGENTS.md` › _Outside the dev container_, replace the _On someone's own machine_ bullet with the blueprint's,
+   which tells the agent to say the setup runs and to wait for `.local/bootstrap.status`; `script/blueprint-update`
+   shows its wording.
+2. In `docs/development/AI_AGENTS.md` › _Session start_ and `docs/development/LOCAL_SETUP.md` › _With a coding agent_,
+   replace the text saying that such a checkout is only reported with the blueprint's.
+
+## `blueprint-ha-floor` — 2026-12-06
+
+**Check:** `python3 -c 'import json, pathlib, sys, tomllib; p = pathlib.Path(".config/mise/conf.d/project.toml"); env = tomllib.loads(p.read_text(encoding="utf-8")).get("env", {}) if p.exists() else {}; sys.exit(tuple(map(int, json.load(open("hacs.json"))["homeassistant"].split(".")[:2])) < (2026, 11) and not (isinstance(env, dict) and env.get("HA_BLUEPRINT_FLOOR_ACCEPTED") == "2026.11"))'`
+
+`script/ha-version-sync` now checks `hacs.json` against the oldest Home Assistant the synced scripts and agent guidance
+support, 2026.11. What needs it: the `pytest-homeassistant` fixtures, which start at 2026.11, and the synced skills and
+instructions, which describe the 2026.11 APIs — `async_setup_entry` and its siblings returning nothing, the `native_`
+temperature names. A project already on 2026.11 or newer has nothing to do. Below it:
+
+1. Raise `homeassistant` in `hacs.json` to `2026.11.0` or newer — the `pytest-homeassistant` step below says what
+   else that takes.
+2. Or, to stay below it knowingly, set `HA_BLUEPRINT_FLOOR_ACCEPTED = "2026.11"` under `[env]` in
+   `.config/mise/conf.d/project.toml`, which template sync never touches. It names this floor only, so when the
+   blueprint raises it, the check fails again.
+
+## `project-skills-in-agents` — 2026-11-30
+
+**Check:** `! for d in .agents/skills/*/; do n=$(basename "$d"); case $n in blueprint-* | ha-*) ;; *) grep -q "skills/$n/SKILL.md" AGENTS.md || echo "$n" ;; esac; done | grep -q .`
+
+Every template sync replaces `.agents/skills/README.md`, so a row for a skill of your own that you added there is gone
+after each sync, and `script/skills-check` reports it as unlisted. In an initialised repository it now accepts a skill
+whose prefix the blueprint does not ship from `AGENTS.md` instead:
+
+1. For each skill of your own in `.agents/skills/`, add a row with a link to its `SKILL.md` to the routing table in
+   `AGENTS.md`, and remove the row from `.agents/skills/README.md` if it is still there.
+
+## `user-docs-mapping` — 2026-11-30
+
+**Check:** `grep -q 'docs-installation-instructions' AGENTS.md`
+
+`blueprint.markdown` maps the Quality Scale `docs-*` rules to `README.md` and `docs/user/`. A repository whose user
+documentation lives elsewhere — its own documentation site, an imported layout — now names its own pages instead:
+
+1. Where `docs/user/` does not hold the user documentation, add to `AGENTS.md` which of your pages meets which
+   `docs-*` rule, in the shape of the table in `.agents/instructions/blueprint.markdown.instructions.md`.
+2. Where it does, the blueprint's table applies as it is: add `user-docs-mapping` to `skipped`.
+
+## `haci-major-pin` — 2026-11-30
+
+**Check:** `test -f .github/workflows/haci-rules.yml && grep -q 'haci Rules Update' AGENTS.md && grep -q 'haci-vendor: [^ ]*@v[0-9]*\.' .agents/instructions/haci.tests.instructions.md`
+
+The agent settings now pin the haci skills to their major tag `v1`, which moves with every 1.x release; the sync brings
+the four settings files, the session-start hook and the scripts. What it cannot bring:
+
+1. Copy `.github/workflows/haci-rules.yml` from the blueprint. Workflow files reach a repository through the sync only
+   with `TEMPLATE_SYNC_TARGET_PAT`, and this one opens the pull request that keeps
+   `.agents/instructions/haci.*.instructions.md` at the release `v1` points at.
+2. In `AGENTS.md` › _Agent plugins_, change "pinned to one tag" to "pinned to the major tag `v1`", and say that the
+   rules files follow the release that tag points at through the weekly haci Rules Update pull request;
+   `script/blueprint-update` shows the blueprint's wording.
+3. Run `script/haci-vendor` and commit the rules files, whose marker then names the release.
+
 ## `template-sync-pr-outputs` — 2026-11-29
 
 **Check:** `grep -q 'steps.sync.outputs.pr_branch' .github/workflows/template-sync.yml && grep -q 'prune-blueprint --apply --base' .github/workflows/template-sync.yml && grep -q 'is_pr_cleanup: true' .github/workflows/template-sync.yml`
@@ -63,7 +326,7 @@ path from the old marketplace skill: the ZIP asset, the draft release, the CI ga
 
 ## `haci-build-skills` — 2026-11-25
 
-**Check:** `for s in entity-platform service-action config-flow translations user-experience coordinator-debug; do test ! -e .agents/skills/ha-$s || exit 1; done && ! grep -qE 'skills/ha-(entity-platform|service-action|config-flow|translations|user-experience|coordinator-debug)/' AGENTS.md && grep -q 'blueprint-dev-instance' AGENTS.md && grep -q 'haci.entities' AGENTS.md`
+**Check:** `for s in entity-platform service-action config-flow translations user-experience coordinator-debug; do test ! -e .agents/skills/ha-$s || exit 1; done && ! grep -qE 'skills/ha-(entity-platform|service-action|config-flow|translations|user-experience|coordinator-debug)/' AGENTS.md && grep -q 'blueprint-dev-instance' AGENTS.md && grep -q 'haci-entity-platform' AGENTS.md`
 
 The building skills are now the `haci-build` plugin: `haci-entity-platform`, `haci-service-action`,
 `haci-config-flow`, `haci-translations`, `haci-user-experience` and `haci-coordinator-debug`; in Claude Code they are
@@ -85,7 +348,7 @@ OpenCode now loads the plugins from the catalog URLs in `opencode.json`.
 
 ## `haci-quality-skills` — 2026-11-24
 
-**Check:** `test ! -e .agents/skills/ha-modern-apis && test ! -e .agents/skills/ha-breaking-changes && test ! -e .agents/skills/ha-quality-review && ! grep -qE 'skills/ha-(modern-apis|breaking-changes|quality-review)/' AGENTS.md && grep -q 'haci.repairs' AGENTS.md`
+**Check:** `test ! -e .agents/skills/ha-modern-apis && test ! -e .agents/skills/ha-breaking-changes && test ! -e .agents/skills/ha-quality-review && ! grep -qE 'skills/ha-(modern-apis|breaking-changes|quality-review)/' AGENTS.md && grep -q 'haci-breaking-changes' AGENTS.md`
 
 `ha-modern-apis`, `ha-breaking-changes` and `ha-quality-review` are now `haci-modern-apis`, `haci-breaking-changes`
 and `haci-quality-review` in the `haci-quality` plugin, next to `haci-testing`; in Claude Code they are
@@ -104,7 +367,7 @@ only this repository's additions. Bumping the Home Assistant version moved to `b
 
 ## `haci-testing` — 2026-11-23
 
-**Check:** `test ! -e .agents/skills/ha-testing && ! grep -q 'skills/ha-testing/' AGENTS.md && grep -q 'haci.tests' AGENTS.md`
+**Check:** `test ! -e .agents/skills/ha-testing && ! grep -q 'skills/ha-testing/' AGENTS.md && grep -q 'haci-testing' AGENTS.md`
 
 The testing skill is now `haci-testing` in the `haci-quality` plugin, which the synced agent settings enable; in Claude
 Code it is `/haci-quality:haci-testing`. Its Home Assistant rules arrive as `.agents/instructions/haci.tests.instructions.md`,
@@ -288,11 +551,11 @@ Environment(s)` and `Pin Home Assistant Version (custom Environment)` tasks and 
 
 ## `pytest-homeassistant` — 2026-11-21
 
-**Check:** `! grep -rq pytest_homeassistant_custom_component tests/ && script/ha-version-sync >/dev/null 2>&1`
+**Check:** `! grep -rq pytest_homeassistant_custom_component tests/ && script/ha-version-sync >/dev/null 2>&1 && python3 -c 'import json, sys; sys.exit(tuple(map(int, json.load(open("hacs.json"))["homeassistant"].split(".")[:2])) < (2026, 11))'`
 
 The sync replaces `pytest-homeassistant-custom-component` in `requirements_test.txt` with Home Assistant's own
 `pytest-homeassistant`, which starts at 2026.11. `tests/` and `hacs.json` are not synced, so until this is done
-`script/test` fails on the imports and `script/ha-version-sync` on the release train:
+`script/test` fails on the imports and `script/setup/bootstrap` finds no plugin release for your minimum:
 
 1. Raise `homeassistant` in `hacs.json` to `2026.11.0`. Users on an older Home Assistant get no further updates, so
    name the new minimum in your changelog; it is not a breaking change on its own
@@ -306,7 +569,8 @@ The sync replaces `pytest-homeassistant-custom-component` in `requirements_test.
 6. Run `script/setup/bootstrap`, which rebuilds the virtual environment for the new Home Assistant version, then
    `script/test`.
 
-To stay below 2026.11 instead, record this step as skipped and keep the old pin as
+To stay below 2026.11 instead, record this step as skipped, accept the floor as the `blueprint-ha-floor` step above
+says, and keep the old pin as
 [`CUSTOMIZATION.md`](../../../../docs/development/CUSTOMIZATION.md#staying-on-an-older-home-assistant-version)
 describes — including the 2026.11 APIs from the synced skills that such a repository must not adopt.
 

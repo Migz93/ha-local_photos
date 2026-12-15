@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # script/bootstrap: Install/update all dependencies required to run the project
 #
@@ -23,6 +23,8 @@ source "$SCRIPT_DIR/../.lib/output.sh"
 source "$SCRIPT_DIR/../.lib/ha_envs.sh"
 # shellcheck source=script/.lib/git_hooks.sh
 source "$SCRIPT_DIR/../.lib/git_hooks.sh"
+# shellcheck source=script/.lib/symlinks.sh
+source "$SCRIPT_DIR/../.lib/symlinks.sh"
 
 # Load environment overrides in two layers (later layers win):
 #   .devcontainer/.env       — project-level defaults, committed to the repo
@@ -63,7 +65,10 @@ log_header "Preparing the Home Assistant environments"
 
 VENV_PATH="$(ha_venv_preferred_path)"
 VENV_IS_EXTERNAL=false
-[[ $VENV_PATH == "$HOME/ha-venv" ]] && VENV_IS_EXTERNAL=true
+ha_venv_in_container && VENV_IS_EXTERNAL=true
+if ha_venv_is_host; then
+    ha_envs_link_host_root
+fi
 mkdir -p "$VENV_PATH"
 ha_envs_migrate
 
@@ -72,6 +77,7 @@ if [[ "$VENV_IS_EXTERNAL" == "true" ]]; then
     # DevContainer: Create symlink from workspace to external venv
     log_step "Creating workspace symlink for IDE type checking"
     mkdir -p .local
+    ha_envs_set_aside_host_root .local/ha-venv
     # .local/ha-venv → /home/vscode/ha-venv (absolute path - simpler and more reliable)
     if [[ -d .local/ha-venv && ! -L .local/ha-venv ]]; then
         log_warning "Skipping .local/ha-venv: directory already exists (not a symlink)"
@@ -199,6 +205,9 @@ log_header "Pruning uv package cache"
 # Remove cache entries that are no longer referenced by any installed environment.
 # Safe to run after every install; avoids unbounded cache growth on the named Docker volume.
 uv cache prune --quiet
+
+# Last, so that it is not lost in the install output.
+report_missing_symlinks
 
 run_hook "setup/bootstrap" "post"
 log_success "Bootstrap complete"

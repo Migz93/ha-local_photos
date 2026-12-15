@@ -333,6 +333,35 @@ def test_the_guard_moves_aside_state_a_newer_version_wrote(workdir: Path) -> Non
 
 
 @pytest.mark.unit
+def test_a_second_downgrade_from_the_same_version_keeps_both_backups(workdir: Path) -> None:
+    """A repeated backup gets its own name, shared by all its files; nothing is nested or overwritten."""
+    config = workdir / "config"
+    _config(workdir, "2026.12.0")
+    (config / ".storage" / "auth").write_text("first\n", encoding="utf-8")
+    (config / "home-assistant_v2.db").write_text("first\n", encoding="utf-8")
+    assert _bash(workdir, "ha_envs_guard_config config 2026.11.2").returncode == 0
+    (config / ".storage").mkdir()
+    (config / ".storage" / "auth").write_text("second\n", encoding="utf-8")
+    (config / "home-assistant_v2.db").write_text("second\n", encoding="utf-8")
+    (config / "home-assistant_v2.db-wal").write_text("second\n", encoding="utf-8")
+
+    result = _bash(workdir, "ha_envs_guard_config config 2026.11.2")
+
+    assert result.returncode == 0, result.stderr
+    assert sorted(path.name for path in config.iterdir() if ".bak" in path.name) == [
+        ".storage.2026.12.0.2.bak",
+        ".storage.2026.12.0.bak",
+        "home-assistant_v2.db-wal.2026.12.0.2.bak",
+        "home-assistant_v2.db.2026.12.0.2.bak",
+        "home-assistant_v2.db.2026.12.0.bak",
+    ]
+    for suffix, content in (("2026.12.0.bak", "first\n"), ("2026.12.0.2.bak", "second\n")):
+        assert (config / f".storage.{suffix}" / "auth").read_text(encoding="utf-8") == content
+        assert (config / f"home-assistant_v2.db.{suffix}").read_text(encoding="utf-8") == content
+        assert not (config / f".storage.{suffix}" / ".storage").exists()
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("shell", ["bash", "zsh"])
 def test_a_shell_runs_the_venv_root_and_its_prompt_follows_a_switch(tmp_path: Path, shell: str) -> None:
     """The shell points at the venv root, so it follows a switch; the prompt names the slot and who switched."""
@@ -382,9 +411,9 @@ ha_envs_create_venv "$PWD/.local/ha-venv/versions/2099.1.0" 2099.1.0
     assert result.returncode == 0, result.stderr
     with_python, without = [line for line in result.stdout.splitlines() if line.startswith("UV_PYTHON_INSTALL_DIR")]
     assert with_python.startswith(f"UV_PYTHON_INSTALL_DIR={_root(workdir)}/python venv")
-    assert "--python-preference only-managed --python >=3.15.0,<3.16" in with_python
+    assert "--python-preference only-managed --python 3.15" in with_python
     assert "--python-preference only-managed" in without
-    assert "--python " not in without
+    assert "--python 3" not in without
 
 
 def _uv_listing(listing: list[dict[str, str]]) -> str:
@@ -497,7 +526,7 @@ def test_reset_starts_the_active_environment_over_and_leaves_config_alone(workdi
     """With beta active, its own directory is emptied, and stays empty instead of copying config/'s state again."""
     _config(workdir, "2026.11.2")
     _copy_scripts(workdir, "setup/reset")
-    (workdir / "script" / "setup" / "setup").write_text("#!/bin/bash\n", encoding="utf-8")
+    (workdir / "script" / "setup" / "setup").write_text("#!/usr/bin/env bash\n", encoding="utf-8")
     (workdir / "script" / "setup" / "setup").chmod(0o755)
     beta = workdir / ".local" / "ha-config" / "beta"
     prepare = f"ha_envs_prepare_config {beta} 2026.12.0b1"
@@ -594,9 +623,9 @@ def test_custom_is_a_fixed_point_that_moves_down_onto_an_older_python(workdir: P
     assert _versions(workdir) == ["2026.11.1"]
     venvs = [line for line in (workdir / "uv-calls").read_text(encoding="utf-8").splitlines() if " venv " in line]
     assert len(venvs) == 2
-    assert "--python >=3.15.0,<3.16" in venvs[0]
+    assert "--python 3.15" in venvs[0]
     assert venvs[0].endswith("/versions/2026.12.1")
-    assert "--python >=3.14.2,<3.15" in venvs[1]
+    assert "--python 3.14" in venvs[1]
     assert venvs[1].endswith("/versions/2026.11.1")
 
 
@@ -643,7 +672,7 @@ def test_full_reset_of_another_environment_leaves_the_shared_configuration(workd
     """configuration.yaml belongs to config/; resetting beta's directory never restores or removes it there."""
     _config(workdir, "2026.11.2")
     _copy_scripts(workdir, "setup/reset")
-    (workdir / "script" / "setup" / "setup").write_text("#!/bin/bash\n", encoding="utf-8")
+    (workdir / "script" / "setup" / "setup").write_text("#!/usr/bin/env bash\n", encoding="utf-8")
     (workdir / "script" / "setup" / "setup").chmod(0o755)
     assert _bash(workdir, "ha_envs_refresh beta; ha_envs_use beta").returncode == 0
 
@@ -737,3 +766,259 @@ def test_install_falls_back_to_the_pinned_fixtures_on_the_same_or_a_newer_releas
 
     assert result.returncode == 0, result.stderr
     assert f"homeassistant=={version}" in (workdir / "uv.calls").read_text(encoding="utf-8")
+
+
+def _host_root(workdir: Path) -> Path:
+    return workdir / ".local" / "ha-venv-host"
+
+
+@pytest.mark.unit
+def test_a_local_checkout_keeps_its_environments_where_the_dev_container_does_not_look(workdir: Path) -> None:
+    """The dev container points .local/ha-venv at its volume, so the host's root must sit under another name."""
+    result = _bash(workdir, "ha_envs_link_host_root")
+
+    assert result.returncode == 0, result.stderr
+    assert _root(workdir).readlink() == Path("ha-venv-host")
+    assert _host_root(workdir).is_dir()
+
+
+@pytest.mark.unit
+def test_the_link_back_from_the_dev_container_is_repointed_without_a_rebuild(workdir: Path) -> None:
+    """Switching back moves nothing: the host's root was never touched, only the link pointed at the volume."""
+    assert _bash(workdir, "ha_envs_link_host_root; ha_envs_refresh minimum; ha_envs_use minimum").returncode == 0
+    _root(workdir).unlink()
+    _root(workdir).symlink_to("/home/vscode/ha-venv")
+
+    result = _bash(workdir, "resolve_venv_path")
+
+    assert result.returncode == 0, result.stderr
+    assert _root(workdir).readlink() == Path("ha-venv-host")
+    assert (_host_root(workdir) / "versions" / "2026.11.2" / "installs").read_text(encoding="utf-8") == "2026.11.2\n"
+
+
+@pytest.mark.unit
+def test_script_ha_env_finds_the_host_root_first_thing_back_from_the_dev_container(workdir: Path) -> None:
+    """script/ha-env never resolves the venv itself; it goes straight to the slots behind the preferred path."""
+    assert _bash(workdir, "ha_envs_link_host_root; ha_envs_refresh minimum").returncode == 0
+    _root(workdir).unlink()
+    _root(workdir).symlink_to("/home/vscode/ha-venv")
+
+    result = _bash(workdir, "ha_envs_version_of minimum")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2026.11.2\n"
+
+
+@pytest.mark.unit
+def test_a_root_an_older_bootstrap_kept_at_the_link_is_taken_over(workdir: Path) -> None:
+    """Moved once, not rebuilt: the venvs inside name .local/ha-venv, which leads to them again through the link."""
+    (_root(workdir) / "versions" / "2026.11.2").mkdir(parents=True)
+
+    result = _bash(workdir, "ha_envs_link_host_root")
+
+    assert result.returncode == 0, result.stderr
+    assert _root(workdir).is_symlink()
+    assert (_root(workdir) / "versions" / "2026.11.2").is_dir()
+
+
+@pytest.mark.unit
+def test_a_root_the_dev_container_set_aside_is_taken_back(workdir: Path) -> None:
+    """The container moved an older host root aside; the host's next bootstrap needs no hand to move it back."""
+    (workdir / ".local" / "ha-venv.host-20261213-120000" / "versions" / "2026.11.2").mkdir(parents=True)
+    _root(workdir).symlink_to("/home/vscode/ha-venv")
+
+    result = _bash(workdir, "ha_envs_link_host_root")
+
+    assert result.returncode == 0, result.stderr
+    assert list((workdir / ".local").glob("ha-venv.host-*")) == []
+    assert (_host_root(workdir) / "versions" / "2026.11.2").is_dir()
+
+
+@pytest.mark.unit
+def test_a_root_at_the_link_beside_an_existing_host_root_is_set_aside(workdir: Path) -> None:
+    """Two roots for one checkout: .local/ha-venv-host wins, the other is kept under a free name."""
+    (_host_root(workdir) / "versions" / "2026.11.2").mkdir(parents=True)
+    (_root(workdir) / "versions" / "2026.12.0").mkdir(parents=True)
+
+    result = _bash(workdir, "ha_envs_link_host_root")
+
+    assert result.returncode == 0, result.stderr
+    assert (_root(workdir) / "versions" / "2026.11.2").is_dir()
+    [aside] = (workdir / ".local").glob("ha-venv.host-*")
+    assert (aside / "versions" / "2026.12.0").is_dir()
+
+
+@pytest.mark.unit
+def test_a_directory_at_the_link_that_is_no_root_stays_on_the_host(workdir: Path) -> None:
+    """Someone put it there on purpose; bootstrap warns and leaves the link out."""
+    (_root(workdir) / "notes.txt").parent.mkdir(parents=True)
+    (_root(workdir) / "notes.txt").write_text("mine\n", encoding="utf-8")
+
+    result = _bash(workdir, "ha_envs_link_host_root")
+
+    assert result.returncode == 0, result.stderr
+    assert (_root(workdir) / "notes.txt").is_file()
+    assert "Skipping" in result.stdout + result.stderr
+
+
+@pytest.mark.unit
+def test_a_host_venv_root_in_the_workspace_is_moved_aside_in_the_container(workdir: Path) -> None:
+    """A host-first checkout keeps its environments, but the container no longer runs the host's interpreter."""
+    link = workdir / ".local" / "ha-venv"
+    (link / "versions" / "2026.11.2").mkdir(parents=True)
+
+    result = _bash(workdir, "ha_envs_set_aside_host_root .local/ha-venv")
+
+    assert result.returncode == 0, result.stderr
+    assert not link.exists()
+    [aside] = (workdir / ".local").glob("ha-venv.host-*")
+    assert (aside / "versions" / "2026.11.2").is_dir()
+    assert aside.name in result.stdout
+
+
+@pytest.mark.unit
+def test_a_second_host_venv_root_in_the_same_second_is_not_moved_into_the_first(workdir: Path) -> None:
+    """Moving onto a name already taken would nest the second root inside the first."""
+    script = "for n in 1 2 3; do mkdir -p .local/ha-venv/versions/$n; ha_envs_set_aside_host_root .local/ha-venv; done"
+
+    result = _bash(workdir, script)
+
+    assert result.returncode == 0, result.stderr
+    asides = sorted((workdir / ".local").glob("ha-venv.host-*"))
+    assert [sorted(p.name for p in (aside / "versions").iterdir()) for aside in asides] == [["1"], ["2"], ["3"]]
+
+
+@pytest.mark.unit
+def test_an_empty_directory_in_place_of_the_link_is_removed(workdir: Path) -> None:
+    """Nothing in it to keep, so the link can take its place without a warning."""
+    link = workdir / ".local" / "ha-venv"
+    link.mkdir(parents=True)
+
+    result = _bash(workdir, "ha_envs_set_aside_host_root .local/ha-venv")
+
+    assert result.returncode == 0, result.stderr
+    assert not link.exists()
+    assert list((workdir / ".local").glob("ha-venv.host-*")) == []
+
+
+@pytest.mark.unit
+def test_a_directory_that_is_no_venv_root_is_left_where_it_is(workdir: Path) -> None:
+    """Someone put it there on purpose; bootstrap only warns and skips the link."""
+    link = workdir / ".local" / "ha-venv"
+    link.mkdir(parents=True)
+    (link / "notes.txt").write_text("mine\n", encoding="utf-8")
+
+    result = _bash(workdir, "ha_envs_set_aside_host_root .local/ha-venv")
+
+    assert result.returncode == 0, result.stderr
+    assert (link / "notes.txt").is_file()
+
+
+def _require_minimum(workdir: Path, slot: str, installed: str, minimum: str) -> subprocess.CompletedProcess[str]:
+    """Run ha_envs_require_minimum with installed in the active slot and minimum in hacs.json."""
+    stubs = {f"STUB_{slot.upper()}": installed}
+    assert _bash(workdir, f"ha_envs_refresh {slot}; ha_envs_use {slot}", **stubs).returncode == 0
+    (workdir / "hacs.json").write_text(f'{{"homeassistant": "{minimum}"}}\n', encoding="utf-8")
+    return _bash(workdir, "activate_venv; ha_envs_require_minimum; echo passed")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("slot", "installed", "minimum"),
+    [
+        ("minimum", "2026.11.3", "2026.12.0"),
+        ("minimum", "2026.12.0", "2026.12.2"),
+        ("latest", "2026.11.3", "2026.12.0"),
+        ("beta", "2026.11.0b4", "2026.12.0"),
+    ],
+    ids=["older-release-train", "older-patch", "stale-latest", "stale-beta"],
+)
+def test_an_environment_older_than_the_minimum_stops_with_the_command(
+    workdir: Path, slot: str, installed: str, minimum: str
+) -> None:
+    """The message names both versions and ends with what brings the active environment up."""
+    result = _require_minimum(workdir, slot, installed, minimum)
+
+    assert result.returncode == 1
+    assert "passed" not in result.stdout
+    assert f"Home Assistant {installed} is installed here, older than {minimum}" in result.stderr
+    assert f"Run: script/ha-env refresh {slot}" in result.stderr.splitlines()[-1]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("slot", "installed", "minimum"),
+    [
+        ("minimum", "2026.12.1", "2026.12.0"),
+        ("minimum", "2026.12.0", "2026.12"),
+        ("minimum", "2026.10.4", "2026.10.0"),
+        ("beta", "2026.12.0b3", "2026.12.0"),
+        ("beta", "2026.12.0b3", "2026.12.1"),
+    ],
+    ids=["newer-patch", "two-part-minimum", "below-the-blueprint-floor", "beta-of-the-minimum", "beta-of-its-train"],
+)
+def test_an_environment_that_covers_the_minimum_passes(workdir: Path, slot: str, installed: str, minimum: str) -> None:
+    """Only hacs.json counts, so a repository that stays on an older Home Assistant on purpose is not stopped."""
+    result = _require_minimum(workdir, slot, installed, minimum)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.endswith("passed\n")
+
+
+@pytest.mark.unit
+def test_a_venv_without_a_recorded_version_passes(workdir: Path) -> None:
+    """The bare venv CI builds for a documentation-only change holds no Home Assistant to compare."""
+    (_root(workdir) / "bin").mkdir(parents=True)
+    (_root(workdir) / "bin" / "activate").touch()
+
+    result = _bash(workdir, "activate_venv; ha_envs_require_minimum; echo passed")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.endswith("passed\n")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("gate", ["test", "type-check", "hassfest"])
+def test_a_gate_stops_before_it_checks_anything(workdir: Path, gate: str) -> None:
+    """Each gate that depends on the installed Home Assistant ends on the command, before any tool runs."""
+    assert _bash(workdir, "ha_envs_refresh minimum; ha_envs_use minimum").returncode == 0
+    (workdir / "hacs.json").write_text('{"homeassistant": "2026.12.0"}\n', encoding="utf-8")
+    _copy_scripts(workdir, gate)
+    (workdir / "custom_components" / "demo").mkdir(parents=True)
+    (workdir / "custom_components" / "demo" / "manifest.json").write_text('{"domain": "demo"}\n', encoding="utf-8")
+
+    result = _run_script(workdir, gate)
+
+    assert result.returncode == 1
+    assert "Run: script/ha-env refresh minimum" in result.stderr.splitlines()[-1]
+    assert "==> Running" not in result.stdout
+    assert "hassfest validation" not in result.stdout
+
+
+@pytest.mark.unit
+def test_the_single_venv_marker_of_the_old_layout_points_at_bootstrap(workdir: Path) -> None:
+    """A venv root with its own marker and no active slot is older than the minimum like any other."""
+    root = _root(workdir)
+    (root / "bin").mkdir(parents=True)
+    (root / "bin" / "activate").touch()
+    (root / ".ha-version").write_text("2026.10.4\n", encoding="utf-8")
+    (workdir / "hacs.json").write_text('{"homeassistant": "2026.12.0"}\n', encoding="utf-8")
+
+    result = _bash(workdir, "activate_venv; ha_envs_require_minimum")
+
+    assert result.returncode == 1
+    assert "Home Assistant 2026.10.4 is installed here, older than 2026.12.0" in result.stderr
+    assert "Run: script/setup/bootstrap" in result.stderr.splitlines()[-1]
+
+
+@pytest.mark.unit
+def test_a_custom_pin_below_a_raised_minimum_points_at_a_new_pin(workdir: Path) -> None:
+    """Moving a custom pin is a different command from refreshing a slot."""
+    pin = "ha_version_released() { true; }; HA_ENVS_CUSTOM_VERSION=2026.11.2 ha_envs_refresh custom; ha_envs_use custom"
+    assert _bash(workdir, pin).returncode == 0
+    (workdir / "hacs.json").write_text('{"homeassistant": "2026.12.0"}\n', encoding="utf-8")
+
+    result = _bash(workdir, "activate_venv; ha_envs_require_minimum")
+
+    assert result.returncode == 1
+    assert "Run: script/ha-env add custom <version>" in result.stderr.splitlines()[-1]

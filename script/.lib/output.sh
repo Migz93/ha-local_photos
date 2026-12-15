@@ -1,7 +1,21 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Output formatting library for consistent script styling
 # Source this file in your scripts with: source "$(dirname "$0")/../.lib/output.sh"
 # shellcheck disable=SC2034  # All variables in this library are used by sourcing scripts
+
+if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))); then
+    printf 'These scripts need bash 4.4 or newer; %s is %s.\n' "$BASH" "$BASH_VERSION" >&2
+    printf 'On macOS: brew install bash, and make sure /opt/homebrew/bin comes before /bin in PATH.\n' >&2
+    exit 1
+fi
+
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*)
+    printf 'These scripts do not run natively on Windows. Open the repository in WSL2 or the dev container\n' >&2
+    printf '(docs/development/LOCAL_SETUP.md).\n' >&2
+    exit 1
+    ;;
+esac
 
 readonly RED='\033[0;31m'
 readonly GREEN='\033[0;32m'
@@ -114,14 +128,61 @@ resolve_venv_path() {
     return 1
 }
 
+ha_venv_in_container() {
+    [[ -n ${REMOTE_CONTAINERS:-} || -n ${CODESPACES:-} ]]
+}
+
+# Whether this is a local checkout: its root is .local/ha-venv-host, and .local/ha-venv links to it, as the dev
+# container links the same name to its volume. CI keeps the root itself at .local/ha-venv.
+ha_venv_is_host() {
+    ! ha_venv_in_container && [[ -z ${GITHUB_ACTIONS:-} ]]
+}
+
+ha_venv_link_host() {
+    ln -sfn ha-venv-host .local/ha-venv
+}
+
 # Print where bootstrap keeps the venv here: a named volume in the dev container, the workspace everywhere else.
 ha_venv_preferred_path() {
-    if [[ -n ${REMOTE_CONTAINERS:-} || -n ${CODESPACES:-} ]]; then
+    if ha_venv_in_container; then
         printf '%s' "$HOME/ha-venv"
     elif [[ -n ${GITHUB_ACTIONS:-} ]]; then
         printf '%s' "${GITHUB_WORKSPACE:-$PWD}/.local/ha-venv"
     else
+        # Back from the dev container, the link still points at its volume; the host's root beside it is intact.
+        if [[ -L .local/ha-venv && ! -e .local/ha-venv && -d .local/ha-venv-host ]]; then
+            ha_venv_link_host
+        fi
         printf '%s' "$PWD/.local/ha-venv"
+    fi
+}
+
+# Print the address a browser opens for Home Assistant on port $1. Never an IP address.
+ha_ui_url() {
+    if [[ -n ${CODESPACES:-} && -n ${CODESPACE_NAME:-} && -n ${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-} ]]; then
+        printf 'https://%s-%s.%s' "$CODESPACE_NAME" "$1" "$GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN"
+    else
+        printf 'http://localhost:%s' "$1"
+    fi
+}
+
+# Print what to check when that address does not answer for port $1, or nothing on a local machine.
+ha_ui_hint() {
+    if [[ -n ${CODESPACES:-} ]]; then
+        printf 'If it does not answer, open port %s from the Ports view' "$1"
+    elif [[ -n ${SSH_CONNECTION:-} ]]; then
+        printf 'Over SSH this needs port %s forwarded, by SSH or by VS Code' "$1"
+    elif [[ -n ${REMOTE_CONTAINERS:-} ]]; then
+        # The container does not learn which host port VS Code forwards to it.
+        printf 'If it does not answer, the Ports view shows where port %s is forwarded to' "$1"
+    fi
+}
+
+log_ui_hint() {
+    local hint
+    hint="$(ha_ui_hint "$1")"
+    if [[ -n $hint ]]; then
+        log_step "$hint"
     fi
 }
 
@@ -133,20 +194,9 @@ ha_current_slot() {
     printf '%s' "${link##*/}"
 }
 
-# The project devcontainer mounts config as tmpfs, including config for optional environments.
-ha_extra_config_root() {
-    if command -v mountpoint >/dev/null && mountpoint -q config && [[ $(stat -f -c %T config 2>/dev/null) == tmpfs ]]; then
-        printf 'config/.ha-envs'
-    else
-        printf '.local/ha-config'
-    fi
-}
-
 # Whether a local Home Assistant runs in any environment: one holds the lock on its config directory's run lock.
 ha_running() {
-    local extra_config_root
-    extra_config_root=$(ha_extra_config_root)
-    python3 - config/.ha_run.lock "$extra_config_root"/*/.ha_run.lock <<'PY'
+    python3 - config/.ha_run.lock .local/ha-config/*/.ha_run.lock <<'PY'
 import fcntl, sys
 for name in sys.argv[1:]:
     try:
@@ -170,6 +220,7 @@ ha_running_slot() {
 }
 
 # Print who runs this script: an agent where the agent says so in its environment, the developer otherwise.
+# show_dev_login also relies on it to withhold a password, so a new agent marker belongs here.
 ha_actor() {
     if [[ -n ${AI_AGENT:-} ]]; then
         printf 'agent (%s)' "${AI_AGENT%%_*}"
@@ -180,6 +231,15 @@ ha_actor() {
     fi
 }
 
+# Show the UI login of the account seed-auth created in config directory $1, not into captured output (preview
+# servers, CI, pipes) and, best effort, not to an agent: agents are denied the password file.
+show_dev_login() {
+    local storage="$1/.storage" user
+    [[ -t 1 && $(ha_actor) == developer && -s $storage/dev_password ]] || return 0
+    user="$(jq -er '.data.users[0].username | select(length > 0)' "$storage/auth_provider.homeassistant" 2>/dev/null)" || return 0
+    log_info "UI login as first created: ${user} / $(<"$storage/dev_password")"
+}
+
 # Print the config directory of the active Home Assistant environment, relative to the repository root:
 # config/ for minimum (and for a venv without environments), its own directory for every other one.
 ha_config_dir() {
@@ -187,7 +247,7 @@ ha_config_dir() {
     slot="$(ha_current_slot)"
     case "$slot" in
     "" | minimum) printf 'config' ;;
-    *) printf '%s/%s' "$(ha_extra_config_root)" "$slot" ;;
+    *) printf '.local/ha-config/%s' "$slot" ;;
     esac
 }
 

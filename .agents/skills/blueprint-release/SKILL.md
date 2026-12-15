@@ -89,8 +89,9 @@ changelog to each body.
 **Text on every release** — a support link, a standing notice — goes into `.github/release-notes/header.md` or
 `footer.md`; the `release-asset` job puts it around each body, and `CHANGELOG.md` never sees it. Not into
 `release-please.yml`, which template sync replaces, nor into `changelog-sections` or a `release-notes` hook, which both
-land in `CHANGELOG.md`. A support link takes its handle from `.github/FUNDING.yml`. Keep it to a line: the dialog
-repeats it for every release it joins. **How the notes read** — what the integration does, its own jargon, a title —
+land in `CHANGELOG.md`. A support link takes its handle from `.github/FUNDING.yml`. Keep your own text to a line: the
+dialog repeats it for every release it joins. The seals, where the project shows them, are the exception: they stand in
+every release's footer beside that line. **How the notes read** — what the integration does, its own jargon, a title —
 goes into `prompt.md` in the same folder, which `script/release-notes` adds to its prompt; edit that file, never the
 template-managed script.
 
@@ -161,13 +162,15 @@ Release-Notes: skip
 
 or `User-Impact: none`.
 
-## Publishing through HACS here
+## Publishing in the Marketplace here
 
 What a listing needs and how it reaches users is `haci-marketplace` (plugin `haci-publish`); this is how this
 repository provides it.
 
-- **The ZIP asset.** `hacs.json` ships `name`, `homeassistant`, `hacs`, `zip_release`, `filename` (`initialize.sh`
+- **The ZIP asset.** `hacs.json` ships `name`, `homeassistant`, `zip_release`, `filename` (`initialize.sh`
   sets the domain in it) and `hide_default_branch`; it validates against `schemas/json/hacs_schema.json`.
+  With a minimum of 2026.11 or later it carries no `hacs` key, and none is added, whatever a general checklist says:
+  only HACS before 2026.11 compares it.
   release-please creates the release as a **draft** (`draft` and `force-tag-creation` in `release-please-config.json`).
   The `release-asset` job in `release-please.yml` runs `script/build` — the tracked files of `custom_components/<domain>/`
   at the archive root, the build hooks, and a check that the manifest version equals the tag — attaches the ZIP under
@@ -188,7 +191,8 @@ repository provides it.
   blurb, the install badge with its fallbacks and the contributing section in the Marketplace exclude markers, and
   carries the My links `marketplace_repository` and `config_flow_start` — keep their parameters in step with a
   repository rename. `tests/test_readme_markers.py` holds every exclude marker to its end.
-- **Raising `hacs.json` → `homeassistant`**: `script/ha-version-sync` makes the development and test pins follow
+- **Raising `hacs.json` → `homeassistant`**: the minimum environment follows it; `script/ha-version-sync` fails while
+  the test pin in `requirements_test.txt` is older
   ([`blueprint-tooling`](../blueprint-tooling/SKILL.md#bumping-the-home-assistant-version)).
 
 ## Pre-release checklist

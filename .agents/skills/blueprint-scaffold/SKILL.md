@@ -98,10 +98,11 @@ above it exists.
 2. **`coordinator/`** — replace `_async_update_data` with the real call and return the shape the entities will read.
    Translate API exceptions into `ConfigEntryAuthFailed`, `UpdateFailed` or — when the failure will never resolve by
    itself, such as a closed account — `ConfigEntryError`, there and only there
-   (`haci-coordinator-debug`). If the values are produced rather than fetched, this
-   is where the computation lives, driven by a state listener or a timer instead of a poll — and a coordinator that
-   would only re-run a local calculation on a timer should be replaced by the listener outright. The polling interval
-   is a constant, never a config field ([`blueprint.config_flow`](../../instructions/blueprint.config_flow.instructions.md)).
+   (`haci-coordinator-debug`). If the values are produced rather than fetched, the coordinator still delivers them,
+   driven by a listener instead of an interval
+   ([`blueprint.coordinator`](../../instructions/blueprint.coordinator.instructions.md)). Where it polls, the
+   interval is a constant, never a config field
+   ([`blueprint.config_flow`](../../instructions/blueprint.config_flow.instructions.md)).
 3. **`data.py` / `const.py`** — the runtime data container and the constants the platforms share.
 
 If one response stays true for a defined period — a day's prices, a published forecast — decide **now** whether the
@@ -185,6 +186,9 @@ verification is the developer's to do, not yours to claim.
 - Replace the placeholder images in `custom_components/<domain>/brand/` — the rules are in
   `haci-marketplace`. Ask the developer for the files; do not invent
   artwork.
+- Ask the developer whether the repository should carry the topic that lists integrations built from the blueprint —
+  public, self-declared and no quality mark. Only after a yes: `script/setup/github --built-on-topic`, or the topic
+  alone as `docs/development/REPOSITORY_SETUP.md` shows.
 - Record the library-versus-own-client decision in `docs/development/decisions/` if you have not already.
 - Commit in reviewable pieces, following [`blueprint-release`](../blueprint-release/SKILL.md). Never commit unasked.
 
