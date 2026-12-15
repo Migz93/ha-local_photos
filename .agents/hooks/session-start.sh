@@ -64,11 +64,19 @@ if [[ ! -x script/setup/bootstrap ]]; then
     exit 0
 fi
 
-# shellcheck source=script/.lib/output.sh
-source script/.lib/output.sh
 # shellcheck source=script/.lib/symlinks.sh
 source script/.lib/symlinks.sh
 report_missing_symlinks
+
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*)
+    echo "Open this checkout in WSL2 or its dev container to use the development scripts."
+    exit 0
+    ;;
+esac
+
+# shellcheck source=script/.lib/output.sh
+source script/.lib/output.sh
 
 if [[ -n ${CLAUDE_ENV_FILE:-} ]]; then
     # shellcheck disable=SC2016 # expands when the agent reads the file, before each command

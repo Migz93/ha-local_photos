@@ -115,21 +115,35 @@ def test_local_session_reports_missing_environment(repository: Path, tmp_path: P
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("missing_symlink", [False, True])
+@pytest.mark.parametrize(("missing_symlink", "native_windows"), [(False, False), (True, False), (True, True)])
 def test_local_session_reports_only_needed_fixes(
-    repository: Path, tmp_path: Path, hook_path: str, missing_symlink: bool, record_as_link: Callable[[Path, str], None]
+    repository: Path,
+    tmp_path: Path,
+    hook_path: str,
+    missing_symlink: bool,
+    record_as_link: Callable[[Path, str], None],
+    *,
+    native_windows: bool,
 ) -> None:
-    """A ready checkout is silent unless tracked symlinks are missing."""
+    """A ready checkout reports missing links and unsupported platforms without blocking."""
     _make_venv(repository)
     if missing_symlink:
         (repository / "skill-link").write_text("skills/example", encoding="utf-8")
         record_as_link(repository, "skill-link")
+    if native_windows:
+        bin_dir = Path(hook_path.split(os.pathsep, maxsplit=1)[0])
+        uname = bin_dir / "uname"
+        uname.write_text("#!/usr/bin/env bash\necho MSYS_NT\n", encoding="utf-8")
+        uname.chmod(0o755)
     result = _run(repository, tmp_path, hook_path)
     assert result.returncode == 0
     if missing_symlink:
         assert "skill-link should be links and are plain files" in result.stdout
     else:
         assert result.stdout == ""
+    if native_windows:
+        assert "Open this checkout in WSL2 or its dev container" in result.stdout
+        assert not (repository / ".local" / "toolchain.log").exists()
 
 
 @pytest.mark.unit
