@@ -29,8 +29,8 @@ EPILOG = (
 def _adder(subparsers):
     """Return a function that registers one command on a group of subcommands."""
 
-    def add(name: str, handler, help_text: str) -> argparse.ArgumentParser:
-        child = subparsers.add_parser(name, help=help_text, description=help_text)
+    def add(name: str, handler, help_text: str, *, allow_abbrev: bool = True) -> argparse.ArgumentParser:
+        child = subparsers.add_parser(name, help=help_text, description=help_text, allow_abbrev=allow_abbrev)
         child.set_defaults(func=handler)
         return child
 
@@ -77,7 +77,9 @@ def build_parser(domain: str) -> argparse.ArgumentParser:
 
     real_instance_help = "delete although the target is not this checkout's development instance"
 
-    delete = add("delete", entries.cmd_delete, "Delete a config entry with its devices and entities")
+    delete = add(
+        "delete", entries.cmd_delete, "Delete a config entry with its devices and entities", allow_abbrev=False
+    )
     delete.add_argument("entry_id", nargs="?", help="defaults to this integration's only entry")
     delete.add_argument("--real-instance", action="store_true", help=real_instance_help)
 
@@ -95,7 +97,7 @@ def build_parser(domain: str) -> argparse.ArgumentParser:
     subentry_list = add_subentries("list", entries.cmd_subentries_list, "List the subentries of a config entry")
     subentry_list.add_argument("entry_id", nargs="?", help="defaults to this integration's only entry")
 
-    subentry_delete = add_subentries("delete", entries.cmd_subentries_delete, "Delete one subentry")
+    subentry_delete = add_subentries("delete", entries.cmd_subentries_delete, "Delete one subentry", allow_abbrev=False)
     subentry_delete.add_argument("subentry_id")
     subentry_delete.add_argument("--entry", help="config entry id, defaults to this integration's only entry")
     subentry_delete.add_argument("--real-instance", action="store_true", help=real_instance_help)

@@ -144,14 +144,20 @@ def test_the_development_instance_is_changed_without_a_flag(
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("argv", [["delete"], ["delete", "ours"], ["subentries", "delete", "sub1"]])
+@pytest.mark.parametrize("command", [["delete"], ["delete", "ours"], ["subentries", "delete", "sub1"]])
+@pytest.mark.parametrize("confirmation", [[], ["--r"]])
 def test_another_instance_is_not_deleted_from_by_accident(
-    cli: ModuleType, real: FakeHa, capsys: pytest.CaptureFixture[str], argv: list[str]
+    cli: ModuleType, real: FakeHa, capsys: pytest.CaptureFixture[str], command: list[str], confirmation: list[str]
 ) -> None:
-    """Without --real-instance nothing is sent and the hint names the flag."""
-    assert cli.main(argv) == 1
+    """Without the full confirmation flag, no mutation is sent."""
+    if confirmation:
+        with pytest.raises(SystemExit) as error:
+            cli.main([*command, *confirmation])
+        assert error.value.code == 2
+    else:
+        assert cli.main(command) == 1
+        assert "--real-instance" in capsys.readouterr().err
     assert real.changes == []
-    assert "--real-instance" in capsys.readouterr().err
 
 
 @pytest.mark.unit

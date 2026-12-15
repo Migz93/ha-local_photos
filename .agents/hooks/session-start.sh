@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # .agents/hooks/session-start.sh: Prepare the toolchain and the development environment for an agent session
 #
@@ -25,6 +25,11 @@
 #   .agents/hooks/session-start.sh               # by hand, in the current checkout
 
 set -euo pipefail
+
+if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))); then
+    echo "The session-start hook needs Bash 4.4 or newer on PATH."
+    exit 0
+fi
 
 manual=0
 dir=""
