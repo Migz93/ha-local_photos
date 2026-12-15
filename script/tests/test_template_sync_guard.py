@@ -181,12 +181,20 @@ def test_a_renamed_package_is_neither_restored_nor_dropped(synced: Path) -> None
 
 
 @pytest.mark.unit
-def test_restores_pins_inside_inline_tables(synced: Path) -> None:
-    """A task's own tools are pins too, the nested ``{ version = "…" }`` form included."""
+def test_restores_pins_inside_inline_tool_tables(synced: Path) -> None:
+    """Restore the task's own tools and retain its changed environment values."""
+    base_env = 'env = { PORT = "8123" }\n'
+    synced_env = 'env = { PORT = "8000" }\n'
+    _write(synced, {"mise.toml": BASE["mise.toml"] + base_env})
+    subprocess.run(["git", "commit", "--quiet", "-am", "test: task environment"], cwd=synced, check=True)
+    _write(synced, {"mise.toml": SYNCED["mise.toml"] + synced_env})
+
     result = _guard(synced)
 
     mise = _read(synced, "mise.toml")
     assert _dry_run_task("24.24.0", "45.28.5") in mise
+    assert synced_env in mise
+    assert "| `PORT` |" not in result.stdout
     assert "| `mise.toml` | `node` | 24.23.0 | 24.24.0 |" in result.stdout
     assert "| `mise.toml` | `npm:renovate` | 45.14.2 | 45.28.5 |" in result.stdout
 

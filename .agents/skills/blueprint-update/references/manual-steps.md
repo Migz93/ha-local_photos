@@ -42,8 +42,9 @@ reaches it. Rules that must hold before any skill loads — committing, pushing,
 in that tail. `.codex/config.toml`, which template sync delivers, raises the limit to 64 KiB, but Codex reads it only
 in a project it trusts. To make the file fit without it:
 
-1. Compare `wc -c AGENTS.md` with 32768. Where it is longer, run `script/second-review` or ask an agent to review the
-   file for text that duplicates a skill, an instructions file or `AI_POLICY.md`, and cut that.
+1. Compare `wc -c AGENTS.md` with 32768. Where it is longer, audit it for text duplicated in a skill, an instructions
+   file or `AI_POLICY.md`. Use the project's approved host Codex workflow when the resulting edits require independent
+   review.
 2. Take the blueprint's `AGENTS.md` as the model: its routing table is two tables, its agent plugins list and the
    _Outside the dev container_ and _Home Assistant test instance_ sections are short, and long procedures live in the
    skills they point to. Keep every rule that must hold before a skill loads.

@@ -52,6 +52,8 @@ PRE_RELEASE_ORDER = {"dev": 0, "a": 1, "alpha": 1, "b": 2, "beta": 2, "c": 3, "r
 TOML_STRING = re.compile(r""""[^"\n]*"|'[^'\n]*'""")
 TOML_TABLE = re.compile(r"^\[+(?P<table>[^\[\]\s].*?)\]+[ \t]*(?:#.*)?$", re.MULTILINE)
 
+TOML_INLINE_TOOLS = re.compile(r"^[ \t]*tools[ \t]*=")
+
 Occurrence = tuple[str, tuple[int, int], str]
 
 
@@ -142,9 +144,18 @@ def pins(text: str, reader: Reader) -> dict[str, list[Occurrence]]:
         key = reader.key or match["key" if "key" in groups else "depName"]
         if reader.toml:
             before = text[text.rfind("\n", 0, match.start()) + 1 : match.start()]
-            if "#" in TOML_STRING.sub("", before):
+            unquoted = TOML_STRING.sub("", before)
+            if "#" in unquoted:
                 continue
             table = next((header["table"] for header in reversed(tables) if header.start() < match.start()), "")
+            separator = text[match.start()]
+            if separator in "{,":
+                # Only the first level of a tools inline table holds tool pins. Nested fields are tool options.
+                depth = unquoted.count("{") - unquoted.count("}")
+                if (table and not table.startswith("tasks.")) or not TOML_INLINE_TOOLS.match(before):
+                    continue
+                if depth != (1 if separator == "," else 0):
+                    continue
             key = key.replace('"', "").replace("'", "")
             if key == "version" and table.startswith("tools."):
                 key = table.removeprefix("tools.").strip("\"'")
