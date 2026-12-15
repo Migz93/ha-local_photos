@@ -378,11 +378,12 @@ fails while a project instructions file — one not named `blueprint.*` — has 
 
 ## `decision-records` — 2026-11-22
 
-**Check:** `test ! -e docs/development/DECISIONS.md && test -f docs/development/decisions/README.md && grep -q 'docs/development/decisions' AGENTS.md`
+**Check:** `(test -f docs/development/DECISIONS.md && grep -Fq 'A move to per-decision files requires maintainer approval.' AGENTS.md) || (test ! -e docs/development/DECISIONS.md && test -f docs/development/decisions/README.md && grep -Fq 'docs/development/decisions' AGENTS.md)`
 
 Decisions are now one record per file in `docs/development/decisions/`, with an index `script/decisions` writes and
 checks — see [`blueprint-decisions`](../../blueprint-decisions/references/decision-records.md). The script arrives through the sync and
-passes while the old single file is still there; `docs/` and `AGENTS.md` are not synced:
+passes while the old single file is still there. Follow the current decision-log policy in `AGENTS.md`. Begin the
+migration below after the maintainer approves a move to per-decision files.
 
 1. Move each entry of `docs/development/DECISIONS.md` this project made into a record of its own, keeping its text,
    with `status: accepted` and `migrated-from: docs/development/DECISIONS.md`; name it after the entry's date.

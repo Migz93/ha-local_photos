@@ -81,9 +81,9 @@ jobs:
     if: needs.check.outputs.completed == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
-    # Two events can report on one pull request at once; taking turns keeps it to one comment.
+    # Serialize updates for the same pull request.
     concurrency:
-      group: ${{ github.workflow }}-comment
+      group: ${{ github.workflow }}-comment-${{ needs.find.outputs.number }}
       cancel-in-progress: false
     permissions:
       pull-requests: write # comment on the sync pull request
