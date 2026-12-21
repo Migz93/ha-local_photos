@@ -171,17 +171,24 @@ def _choose_http_port(config_dir: Path, *, fixed: bool) -> int:
     else:
         port = first_free(HTTP_PORT)
 
+    # Write the marker first. If changing the HTTP store fails after this, the next
+    # attempt can recover the preference from either the before or written port.
+    write_json(
+        marker_file,
+        {
+            name: {
+                "before": slot.get("server_port", HTTP_PORT),
+                "written": port,
+                "preferred": preferences[name],
+                "created_at": slot.get("created_at"),
+            }
+            for name, slot in slots.items()
+        },
+    )
     if any(slot.get("server_port", HTTP_PORT) != port for slot in slots.values()):
         for slot in slots.values():
             slot["server_port"] = port
         write_json(store_file, store)
-    write_json(
-        marker_file,
-        {
-            name: {"written": port, "preferred": preferences[name], "created_at": slot.get("created_at")}
-            for name, slot in slots.items()
-        },
-    )
     return port
 
 
@@ -191,7 +198,7 @@ def _slot_preference(slot: dict, previous: Any) -> int:
     preferred = stored
     if (
         isinstance(previous, dict)
-        and previous.get("written") == stored
+        and stored in (previous.get("before"), previous.get("written"))
         and ("created_at" not in previous or previous["created_at"] == slot.get("created_at"))
     ):
         preferred = previous.get("preferred", stored)

@@ -141,8 +141,9 @@ def test_a_port_set_in_the_network_settings_is_never_replaced(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("failed_write", [None, "dev_http_port", "http"])
 def test_the_port_from_the_network_settings_comes_back_after_ha_port(
-    dev_ports: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    dev_ports: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failed_write: str | None
 ) -> None:
     """HA_PORT holds for its run only, although it has to be written into the store."""
     own = dev_ports.first_free(dev_ports.HTTP_PORT + 1)
@@ -151,6 +152,22 @@ def test_the_port_from_the_network_settings_comes_back_after_ha_port(
     monkeypatch.setenv("HA_PORT", str(other))
     assert dev_ports.http_port(config, fixed=False) == other
     assert _data(config)["stable"]["server_port"] == other
+
+    if failed_write is not None:
+        another = dev_ports.first_free(other + 1)
+        write_json = dev_ports.write_json
+
+        def fail_write(path: Path, content: dict) -> None:
+            if path.name == failed_write:
+                raise OSError("interrupted write")
+            write_json(path, content)
+
+        with monkeypatch.context() as interrupted:
+            interrupted.setenv("HA_PORT", str(another))
+            interrupted.setattr(dev_ports, "write_json", fail_write)
+            with pytest.raises(OSError, match="interrupted write"):
+                dev_ports.http_port(config, fixed=False)
+        assert _data(config)["stable"]["server_port"] == other
 
     monkeypatch.delenv("HA_PORT")
 
