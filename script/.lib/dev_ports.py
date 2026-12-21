@@ -233,9 +233,12 @@ def _choose_http_port(config_dir: Path, *, fixed: bool, reserved: frozenset[int]
     active = "pending" if trial is not None else "stable"
 
     marker_file = store_file.with_name(MARKER)
-    marker = read_json(marker_file)
-    if marker is None:
+    try:
+        marker = json.loads(marker_file.read_text(encoding="utf-8"))
+    except FileNotFoundError:
         marker = {}
+    except (OSError, ValueError) as err:
+        raise PortError(f"Cannot read development HTTP port marker: {marker_file}") from err
     if not isinstance(marker, dict):
         raise PortError(f"{marker_file} is invalid")
     preferences = {}

@@ -69,10 +69,12 @@ class HaError(Exception):
         self.status = status
 
 
-def default_url() -> str:
-    """Return the configured URL or the port recorded by script/develop."""
+def default_url() -> str | None:
+    """Use the recorded development port only with the checkout-owned seeded token."""
     if "HA_URL" in os.environ:
         return os.environ["HA_URL"]
+    if os.environ.get("HA_TOKEN"):
+        return None
     port = develop_run().get("port")
     return f"http://127.0.0.1:{port}" if type(port) is int and 0 < port < 65536 else DEFAULT_URL
 

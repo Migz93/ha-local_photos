@@ -22,7 +22,7 @@ from .client import EXIT_ERROR, EXIT_OK, HaClient, HaError, default_url, read_to
 DESCRIPTION = "Talk to the development Home Assistant instance."
 EPILOG = (
     "Listings are scoped to this integration; pass --all to widen them.\n"
-    "Set HA_URL and HA_TOKEN to target an instance other than the local one."
+    "Set HA_URL or --url whenever you supply HA_TOKEN."
 )
 
 
@@ -182,6 +182,8 @@ def build_parser(domain: str) -> argparse.ArgumentParser:
 
 async def dispatch(args: argparse.Namespace) -> int:
     """Open a client and run the selected command."""
+    if args.url is None:
+        raise HaError("HA_TOKEN requires an explicit Home Assistant URL — set HA_URL or use --url")
     if not args.url.strip():
         raise HaError("Home Assistant URL is empty — set HA_URL or use --url")
     token, seeded = read_token(args.url)

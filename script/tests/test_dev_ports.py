@@ -167,14 +167,39 @@ def test_a_fixed_default_port_that_is_taken_ends_the_start(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("marker_fault", [None, "malformed", "unreadable"])
 def test_a_port_set_in_the_network_settings_is_never_replaced(
-    dev_ports: ModuleType, tmp_path: Path, taken: socket.socket
+    dev_ports: ModuleType,
+    tmp_path: Path,
+    taken: socket.socket,
+    monkeypatch: pytest.MonkeyPatch,
+    marker_fault: str | None,
 ) -> None:
-    """It ends the start when taken instead of moving to another port."""
+    """A taken port or unreadable preference marker must leave the existing storage alone."""
     config = _config(tmp_path, taken.getsockname()[1])
+    store = config / ".storage" / "http"
+    existing_store = store.read_bytes()
+    marker = store.with_name(dev_ports.MARKER)
+    if marker_fault is not None:
+        marker.write_text("{" if marker_fault == "malformed" else "{}", encoding="utf-8")
+        existing_marker = marker.read_bytes()
+        monkeypatch.setenv("HA_PORT", str(dev_ports.HTTP_PORT))
+        if marker_fault == "unreadable":
+            read_text = Path.read_text
 
-    with pytest.raises(dev_ports.PortError, match="Network"):
-        dev_ports.http_port(config, fixed=False)
+            def fail_marker(path: Path, *args, **kwargs) -> str:
+                if path == marker:
+                    raise PermissionError("marker unavailable")
+                return read_text(path, *args, **kwargs)
+
+            monkeypatch.setattr(Path, "read_text", fail_marker)
+        with pytest.raises(dev_ports.PortError, match="marker"):
+            dev_ports.http_port(config, fixed=False)
+        assert marker.read_bytes() == existing_marker
+    else:
+        with pytest.raises(dev_ports.PortError, match="Network"):
+            dev_ports.http_port(config, fixed=False)
+    assert store.read_bytes() == existing_store
 
 
 @pytest.mark.unit
@@ -285,18 +310,29 @@ def test_debugpy_moves_on_unless_a_port_is_asked_for(
 
 @pytest.mark.unit
 def test_script_ha_takes_ha_url_then_the_recorded_port_then_8123(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Without the record, script/ha would talk to whichever instance holds 8123."""
+    """Only the seeded token may use the recorded port; explicit tokens need an explicit URL."""
     monkeypatch.syspath_prepend(str(LIB))
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("HA_URL", raising=False)
+    monkeypatch.delenv("HA_TOKEN", raising=False)
     client = importlib.import_module("ha_cli.client")
     assert client.default_url() == "http://127.0.0.1:8123"
 
     (tmp_path / ".local").mkdir()
     (tmp_path / ".local" / "ha-develop.json").write_text('{"port": 8125}\n', encoding="utf-8")
     assert client.default_url() == "http://127.0.0.1:8125"
+
+    monkeypatch.setenv("HA_TOKEN", "explicit-example")
+    assert client.default_url() is None
+    cli = importlib.import_module("ha_cli.__main__")
+    assert cli.main(["status"]) == client.EXIT_ERROR
+    assert "HA_URL or use --url" in capsys.readouterr().err
+    assert (
+        cli.build_parser("example").parse_args(["--url", "http://localhost:8126", "status"]).url
+        == "http://localhost:8126"
+    )
 
     monkeypatch.setenv("HA_URL", "http://homeassistant.test:8123")
     assert client.default_url() == "http://homeassistant.test:8123"
