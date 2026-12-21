@@ -54,10 +54,14 @@ def test_staged_scan_reads_the_index_not_the_working_tree(tmp_path: Path) -> Non
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     scan = [str(tmp_path / "script" / "secret-scan"), "--staged"]
 
-    (tmp_path / "api.py").write_text(EXAMPLE, encoding="utf-8")
-    unstaged = subprocess.run(scan, cwd=tmp_path, capture_output=True, text=True, check=False)
+    api_file = tmp_path / "api.py"
+    api_file.write_text(EXAMPLE, encoding="utf-8")
     subprocess.run(["git", "add", "api.py"], cwd=tmp_path, check=True)
+    api_file.write_text("value = 1\n", encoding="utf-8")
     staged = subprocess.run(scan, cwd=tmp_path, capture_output=True, text=True, check=False)
-
-    assert unstaged.returncode == 0, unstaged.stdout + unstaged.stderr
     assert staged.returncode != 0
+
+    subprocess.run(["git", "add", "api.py"], cwd=tmp_path, check=True)
+    api_file.write_text(EXAMPLE, encoding="utf-8")
+    unstaged = subprocess.run(scan, cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert unstaged.returncode == 0, unstaged.stdout + unstaged.stderr
