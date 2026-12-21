@@ -6,6 +6,9 @@
 # directory (script/ha-env); --env switches first, as script/ha-env use does. Log levels come from
 # config/configuration.yaml. Cleans up accidental package installations and loads custom_components/.
 #
+# Choose an available HTTP port on a local checkout, or require the configured port in a devcontainer.
+# HA_PORT asks for an exact HTTP port; HA_DEBUGPY_PORT applies to configurations using !env_var.
+#
 # Usage:
 #   ./script/develop [--env minimum|latest|beta|custom [--force]]
 #
@@ -54,6 +57,7 @@ activate_venv
 
 # Stop this checkout's own Home Assistant; its debugpy adapter process exits with it.
 log_header "Cleaning up existing processes"
+STOPPED=false
 if ha_running; then
     python3 - "$SCRIPT_DIR/.lib" "$(ha_extra_config_root)" <<'PYCODE' || die "Could not stop this checkout's Home Assistant"
 import sys
@@ -71,6 +75,7 @@ PYCODE
     if ha_running; then
         die "The running Home Assistant did not stop within 30 seconds"
     fi
+    STOPPED=true
     log_info "Stopped existing Home Assistant process"
 fi
 
@@ -78,6 +83,12 @@ ha_envs_notice
 SLOT="$(ha_current_slot)"
 CONFIG_PATH="$(pwd -P)/${HA_CONFIG_DIR}"
 HA_RUNNING_VERSION="$(python3 -c 'from homeassistant.const import __version__; print(__version__)')"
+DEV_PORTS="$SCRIPT_DIR/.lib/dev_ports.py"
+if [[ $STOPPED == true ]]; then
+    mapfile -t previous_ports < <(jq -r '[.port, .debugpy_port] | .[] | select(type == "number" and . > 0 and . < 65536 and floor == .)' .local/ha-develop.json 2>/dev/null)
+    python3 "$DEV_PORTS" wait "${previous_ports[@]:-8123}"
+fi
+
 # Clean up critical issues (accidental package installations)
 # Uses minimal mode to avoid deleting useful caches
 "$SCRIPT_DIR/clean" --minimal
@@ -102,6 +113,22 @@ run_hook "develop" "pre"
 # script/hooks/develop.pre.sh. Never fatal — Home Assistant must still start.
 "$SCRIPT_DIR/setup/seed-auth" || log_warning "Continuing without a development token"
 
+# A devcontainer uses its fixed forwarded port. A local checkout can select another free port.
+HTTP_ARGS=(--config-dir "$HA_CONFIG_DIR")
+if [[ -n ${REMOTE_CONTAINERS:-} || -n ${CODESPACES:-} ]]; then
+    HTTP_ARGS+=(--fixed)
+fi
+HTTP_PORT="$(python3 "$DEV_PORTS" http "${HTTP_ARGS[@]}")" || die "No HTTP port for Home Assistant"
+
+DEBUGPY_PORT=""
+if grep -qE '^[[:space:]]+port:[[:space:]]*!env_var[[:space:]]+HA_DEBUGPY_PORT' "$HA_CONFIG_DIR/configuration.yaml"; then
+    DEBUGPY_PORT="$(python3 "$DEV_PORTS" debugpy)" || die "No port for debugpy"
+    [[ $DEBUGPY_PORT != "$HTTP_PORT" ]] || die "HA_PORT and HA_DEBUGPY_PORT need distinct ports"
+    export HA_DEBUGPY_PORT="$DEBUGPY_PORT"
+elif [[ -n ${HA_DEBUGPY_PORT:-} ]]; then
+    log_warning "HA_DEBUGPY_PORT requires 'port: !env_var HA_DEBUGPY_PORT 5678' in configuration.yaml"
+fi
+
 # The repository root on the path adds <root>/custom_components to the
 # custom_components namespace package, beside config/custom_components.
 export PYTHONPATH="${PWD}${PYTHONPATH:+:${PYTHONPATH}}"
@@ -109,10 +136,17 @@ export PYTHONPATH="${PWD}${PYTHONPATH:+:${PYTHONPATH}}"
 log_header "Starting Home Assistant in development mode"
 log_info "Home Assistant: ${HA_RUNNING_VERSION}${SLOT:+ ($SLOT)}"
 log_info "Config directory: ${CONFIG_PATH}"
+log_info "Home Assistant UI: $(ha_ui_url "$HTTP_PORT")"
+log_ui_hint "$HTTP_PORT"
+if [[ -n $DEBUGPY_PORT ]]; then
+    log_info "debugpy: port ${DEBUGPY_PORT}"
+fi
 mkdir -p .local
 jq -n --arg slot "$SLOT" --arg version "$HA_RUNNING_VERSION" --arg config_dir "$HA_CONFIG_DIR" \
     --arg started_by "$(ha_actor)" --arg started_at "$(date +%Y-%m-%dT%H:%M:%S%z)" \
-    '{slot: $slot, version: $version, config_dir: $config_dir, started_by: $started_by, started_at: $started_at}' \
+    --argjson port "$HTTP_PORT" --argjson debugpy_port "${DEBUGPY_PORT:-null}" \
+    '{slot: $slot, version: $version, config_dir: $config_dir, port: $port, debugpy_port: $debugpy_port,
+        started_by: $started_by, started_at: $started_at}' \
     >.local/ha-develop.json
 log_info "asyncio debug mode: enabled"
 log_separator

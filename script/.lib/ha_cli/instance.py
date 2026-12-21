@@ -21,7 +21,7 @@ from pathlib import Path
 import signal
 import stat
 import subprocess
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -54,7 +54,7 @@ class RunState:
 
 
 @contextmanager
-def run_lock() -> Generator[bool]:
+def run_lock(lock_file: Path | None = None) -> Generator[bool]:
     """Hold Home Assistant's single-instance lock, yielding whether we got it.
 
     `homeassistant.runner.ensure_single_execution` takes the same `flock` on the
@@ -62,10 +62,11 @@ def run_lock() -> Generator[bool]:
     and failing to take it means Home Assistant is already running.
     """
     flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
-    with os.fdopen(os.open(LOCK_FILE, flags, 0o600), "r+", encoding="utf-8") as handle:
+    lock_file = lock_file or LOCK_FILE
+    with os.fdopen(os.open(lock_file, flags, 0o600), "r+", encoding="utf-8") as handle:
         lock_stat = os.fstat(handle.fileno())
         if not stat.S_ISREG(lock_stat.st_mode) or lock_stat.st_nlink != 1:
-            raise OSError(f"Home Assistant lock is not a regular unshared file: {LOCK_FILE}")
+            raise OSError(f"Home Assistant lock is not a regular unshared file: {lock_file}")
         try:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -163,9 +164,10 @@ def stop_development_instances(config_root: Path) -> None:
             continue
 
 
-def develop_run() -> dict[str, str]:
+def develop_run() -> dict[str, Any]:
     """Return what script/develop recorded about the instance it last started: environment, version, who."""
     try:
-        return json.loads(DEVELOP_RUN.read_text(encoding="utf-8"))
+        record = json.loads(DEVELOP_RUN.read_text(encoding="utf-8"))
+        return record if isinstance(record, dict) else {}
     except OSError, ValueError:
         return {}
