@@ -159,7 +159,9 @@ def test_the_port_from_the_network_settings_comes_back_after_ha_port(
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(("outcome", "same_timestamp"), [("failed", False), ("promoted", False), ("failed", True)])
+@pytest.mark.parametrize(
+    ("outcome", "same_timestamp"), [("failed", False), ("promoted", False), ("failed", True), ("promoted", True)]
+)
 def test_a_pending_config_gets_the_port_too(
     dev_ports: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str, *, same_timestamp: bool
 ) -> None:

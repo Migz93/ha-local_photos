@@ -145,13 +145,15 @@ def _choose_http_port(config_dir: Path, *, fixed: bool) -> int:
         previous = marker.get(name)
         # Home Assistant promotes the pending configuration by assigning it to stable,
         # preserving created_at. A rejected trial leaves the stable identity unchanged.
+        # When timestamps coincide and pending has cleared, promotion takes precedence:
+        # a cancellation with otherwise identical configurations cannot be distinguished.
         old_pending = marker.get("pending")
         if (
             name == "stable"
             and slot.get("created_at") is not None
             and isinstance(old_pending, dict)
             and old_pending.get("created_at") == slot["created_at"]
-            and (not isinstance(previous, dict) or previous.get("created_at") != slot["created_at"])
+            and (pending is None or not isinstance(previous, dict) or previous.get("created_at") != slot["created_at"])
         ):
             previous = old_pending
         # The original marker held only the active slot; recover that preference if possible.
