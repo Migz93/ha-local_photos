@@ -171,7 +171,7 @@ if [[ -f $SECTION_FILE && ! -e .agents/skills/blueprint-scaffold && ! -e .agents
     if $APPLY; then
         pruned=$(awk -v start="$ONE_TIME_PARAGRAPH" '
             index($0, start) == 1 { skip = 1 }
-            skip { if ($0 == "") skip = 0; next }
+            skip { if ($0 ~ /^[[:space:]]*$/) skip = 0; next }
             { print }
         ' "$SECTION_FILE")
         printf '%s\n' "$pruned" >"$SECTION_FILE"

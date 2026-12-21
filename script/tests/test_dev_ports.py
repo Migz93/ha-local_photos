@@ -159,17 +159,37 @@ def test_the_port_from_the_network_settings_comes_back_after_ha_port(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(("outcome", "same_timestamp"), [("failed", False), ("promoted", False), ("failed", True)])
 def test_a_pending_config_gets_the_port_too(
-    dev_ports: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    dev_ports: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str, *, same_timestamp: bool
 ) -> None:
-    """Home Assistant starts with the pending config, and falls back to the stable one."""
-    config = _config(tmp_path, dev_ports.HTTP_PORT, pending=dev_ports.HTTP_PORT)
-    asked = dev_ports.first_free(dev_ports.HTTP_PORT + 1)
+    """A temporary port serves both slots and preserves the preference of whichever HA retains."""
+    stable_port = dev_ports.HTTP_PORT
+    pending_port = dev_ports.first_free(stable_port + 1)
+    config = _config(tmp_path, stable_port, pending=pending_port)
+    data = _data(config)
+    data["stable"]["created_at"] = "2026-12-01T12:00:00+00:00"
+    data["pending"]["created_at"] = data["stable"]["created_at"] if same_timestamp else "2026-12-01T13:00:00+00:00"
+    store = config / ".storage" / "http"
+    store.write_text(json.dumps({"version": 3, "data": data}), encoding="utf-8")
+    asked = dev_ports.first_free(pending_port + 1)
     monkeypatch.setenv("HA_PORT", str(asked))
 
-    dev_ports.http_port(config, fixed=False)
+    assert dev_ports.http_port(config, fixed=False) == asked
 
-    assert [_data(config)[slot]["server_port"] for slot in ("stable", "pending")] == [asked, asked]
+    data = _data(config)
+    assert [data[slot]["server_port"] for slot in ("stable", "pending")] == [asked, asked]
+    if outcome == "promoted":
+        data["stable"] = data["pending"]
+        data["pending"] = None
+    else:
+        data["pending"]["error"] = "not_promoted"
+    store.write_text(json.dumps({"version": 3, "data": data}), encoding="utf-8")
+    monkeypatch.delenv("HA_PORT")
+
+    expected = pending_port if outcome == "promoted" else stable_port
+    assert dev_ports.http_port(config, fixed=False) == expected
+    assert _data(config)["stable"]["server_port"] == expected
 
 
 @pytest.mark.unit
@@ -196,6 +216,15 @@ def test_debugpy_moves_on_unless_a_port_is_asked_for(
 
     with pytest.raises(dev_ports.PortError, match="in use"):
         dev_ports.debugpy_port()
+
+    monkeypatch.delenv("HA_DEBUGPY_PORT")
+    selected_http = dev_ports.first_free(busy + 1)
+    monkeypatch.setattr(dev_ports, "DEBUGPY_PORT", selected_http)
+    assert dev_ports.debugpy_port(exclude=selected_http) > selected_http
+
+    monkeypatch.setenv("HA_DEBUGPY_PORT", str(selected_http))
+    with pytest.raises(dev_ports.PortError, match="distinct ports"):
+        dev_ports.debugpy_port(exclude=selected_http)
 
 
 @pytest.mark.unit

@@ -1,7 +1,7 @@
 """Ports for script/develop, so several instances on one host never share one unnoticed.
 
     dev_ports.py http --config-dir DIR [--fixed]   choose the HTTP port and write it into DIR/.storage/http
-    dev_ports.py debugpy                           choose the debugpy port
+    dev_ports.py debugpy [--exclude PORT]          choose the debugpy port
     dev_ports.py wait PORT...                      give a stopped instance a moment to release its ports
 
 http and debugpy print the port, or end with status 1 when the one asked for (HA_PORT, HA_DEBUGPY_PORT) is taken.
@@ -70,10 +70,10 @@ def exactly(port: int, hint: str) -> int:
     return port
 
 
-def first_free(start: int) -> int:
-    """The first free port from start on."""
-    for port in range(start, start + SEARCH):
-        if is_free(port):
+def first_free(start: int, *, exclude: int | None = None) -> int:
+    """The first free port from start on, excluding another selected port."""
+    for port in range(start, min(start + SEARCH, 65536)):
+        if port != exclude and is_free(port):
             return port
     raise PortError(f"no free port between {start} and {start + SEARCH - 1}")
 
@@ -129,7 +129,10 @@ def _choose_http_port(config_dir: Path, *, fixed: bool) -> int:
     pending = data.get("pending")
     # Home Assistant starts with a pending config until that one has failed its trial.
     trial = pending if pending and pending.get("error") is None else None
-    stored = (trial or stable).get("server_port", HTTP_PORT)
+    slots = {"stable": stable}
+    if trial is not None:
+        slots["pending"] = trial
+    active = "pending" if trial is not None else "stable"
 
     marker_file = store_file.with_name(MARKER)
     marker = read_json(marker_file)
@@ -137,9 +140,25 @@ def _choose_http_port(config_dir: Path, *, fixed: bool) -> int:
         marker = {}
     if not isinstance(marker, dict):
         raise PortError(f"{marker_file} is invalid")
-    preferred = marker.get("preferred", stored) if marker.get("written") == stored else stored
-    if any(type(value) is not int or not 0 < value < 65536 for value in (stored, preferred)):
-        raise PortError("Home Assistant's stored HTTP port is invalid")
+    preferences = {}
+    for name, slot in slots.items():
+        previous = marker.get(name)
+        # Home Assistant promotes the pending configuration by assigning it to stable,
+        # preserving created_at. A rejected trial leaves the stable identity unchanged.
+        old_pending = marker.get("pending")
+        if (
+            name == "stable"
+            and slot.get("created_at") is not None
+            and isinstance(old_pending, dict)
+            and old_pending.get("created_at") == slot["created_at"]
+            and (not isinstance(previous, dict) or previous.get("created_at") != slot["created_at"])
+        ):
+            previous = old_pending
+        # The original marker held only the active slot; recover that preference if possible.
+        if previous is None and name == active and "written" in marker:
+            previous = marker
+        preferences[name] = _slot_preference(slot, previous)
+    preferred = preferences[active]
 
     if (requested := requested_port("HA_PORT")) is not None:
         port = exactly(requested, "Choose another HA_PORT, or leave it unset.")
@@ -150,20 +169,42 @@ def _choose_http_port(config_dir: Path, *, fixed: bool) -> int:
     else:
         port = first_free(HTTP_PORT)
 
-    if port != stored:
-        for slot in (stable, trial):
-            if slot is not None:
-                slot["server_port"] = port
+    if any(slot.get("server_port", HTTP_PORT) != port for slot in slots.values()):
+        for slot in slots.values():
+            slot["server_port"] = port
         write_json(store_file, store)
-    write_json(marker_file, {"written": port, "preferred": preferred})
+    write_json(
+        marker_file,
+        {
+            name: {"written": port, "preferred": preferences[name], "created_at": slot.get("created_at")}
+            for name, slot in slots.items()
+        },
+    )
     return port
 
 
-def debugpy_port() -> int:
+def _slot_preference(slot: dict, previous: Any) -> int:
+    """Recover the intended port only if this is still the configuration we changed."""
+    stored = slot.get("server_port", HTTP_PORT)
+    preferred = stored
+    if (
+        isinstance(previous, dict)
+        and previous.get("written") == stored
+        and ("created_at" not in previous or previous["created_at"] == slot.get("created_at"))
+    ):
+        preferred = previous.get("preferred", stored)
+    if any(type(value) is not int or not 0 < value < 65536 for value in (stored, preferred)):
+        raise PortError("Home Assistant's stored HTTP port is invalid")
+    return preferred
+
+
+def debugpy_port(*, exclude: int | None = None) -> int:
     """Choose the port the debugpy integration listens on."""
     if (requested := requested_port("HA_DEBUGPY_PORT")) is not None:
+        if requested == exclude:
+            raise PortError("HA_PORT and HA_DEBUGPY_PORT need distinct ports")
         return exactly(requested, "Choose another HA_DEBUGPY_PORT, or leave it unset.")
-    return first_free(DEBUGPY_PORT)
+    return first_free(DEBUGPY_PORT, exclude=exclude)
 
 
 def wait_until_free(ports: list[int], seconds: float = 5.0) -> None:
@@ -180,7 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     http = sub.add_parser("http")
     http.add_argument("--config-dir", type=Path, required=True)
     http.add_argument("--fixed", action="store_true")
-    sub.add_parser("debugpy")
+    sub.add_parser("debugpy").add_argument("--exclude", type=int)
     sub.add_parser("wait").add_argument("ports", type=int, nargs="+")
     args = parser.parse_args(argv)
 
@@ -191,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
             _validate_storage(args.config_dir)
             print(http_port(args.config_dir, fixed=args.fixed))
         else:
-            print(debugpy_port())
+            print(debugpy_port(exclude=args.exclude))
     except PortError as err:
         print(f"error: {err}", file=sys.stderr)
         return 1

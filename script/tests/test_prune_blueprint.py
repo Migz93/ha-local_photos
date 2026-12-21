@@ -254,9 +254,20 @@ ONE_TIME = (
 
 @pytest.mark.unit
 @pytest.mark.parametrize("kept", [None, "blueprint-import"])
-def test_the_one_time_skills_paragraph_goes_with_both_skills(repo: Path, kept: str | None) -> None:
+@pytest.mark.parametrize(
+    ("separator", "newline"),
+    [
+        pytest.param("", "\n", id="lf"),
+        pytest.param(" \t", "\n", id="whitespace"),
+        pytest.param("", "\r\n", id="crlf"),
+    ],
+)
+def test_the_one_time_skills_paragraph_goes_with_both_skills(
+    repo: Path, kept: str | None, separator: str, newline: str
+) -> None:
     """After both one-time skills removed themselves, the synced catalogue's paragraph about them goes too."""
-    (repo / SECTION_FILE).write_text(ONE_TIME, encoding="utf-8")
+    catalogue = ONE_TIME.replace("session.\n\n", f"session.\n{separator}\n").replace("\n", newline)
+    (repo / SECTION_FILE).write_bytes(catalogue.encode("utf-8"))
     if kept:
         (repo / ".agents" / "skills" / kept).mkdir(parents=True)
 
