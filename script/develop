@@ -114,7 +114,7 @@ run_hook "develop" "pre"
 "$SCRIPT_DIR/setup/seed-auth" || log_warning "Continuing without a development token"
 
 # A devcontainer uses its fixed forwarded port. A local checkout can select another free port.
-HTTP_ARGS=(--config-dir "$HA_CONFIG_DIR")
+HTTP_ARGS=(--config-dir "$HA_CONFIG_DIR" --owner "$$")
 if [[ -n ${REMOTE_CONTAINERS:-} || -n ${CODESPACES:-} ]]; then
     HTTP_ARGS+=(--fixed)
 fi
@@ -122,7 +122,7 @@ HTTP_PORT="$(python3 "$DEV_PORTS" http "${HTTP_ARGS[@]}")" || die "No HTTP port 
 
 DEBUGPY_PORT=""
 if grep -qE '^[[:space:]]+port:[[:space:]]*!env_var[[:space:]]+HA_DEBUGPY_PORT' "$HA_CONFIG_DIR/configuration.yaml"; then
-    DEBUGPY_PORT="$(python3 "$DEV_PORTS" debugpy --exclude "$HTTP_PORT")" || die "No port for debugpy"
+    DEBUGPY_PORT="$(python3 "$DEV_PORTS" debugpy --exclude "$HTTP_PORT" --owner "$$")" || die "No port for debugpy"
     export HA_DEBUGPY_PORT="$DEBUGPY_PORT"
 elif [[ -n ${HA_DEBUGPY_PORT:-} ]]; then
     log_warning "HA_DEBUGPY_PORT requires 'port: !env_var HA_DEBUGPY_PORT 5678' in configuration.yaml"

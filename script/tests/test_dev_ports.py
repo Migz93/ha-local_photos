@@ -4,6 +4,7 @@ from collections.abc import Iterator
 import fcntl
 import importlib
 import json
+import os
 from pathlib import Path
 import socket
 import subprocess
@@ -16,7 +17,7 @@ LIB = Path(__file__).parents[1] / ".lib"
 
 
 @pytest.fixture
-def dev_ports(monkeypatch: pytest.MonkeyPatch, socket_enabled: None) -> ModuleType:
+def dev_ports(monkeypatch: pytest.MonkeyPatch, socket_enabled: None, tmp_path: Path) -> ModuleType:
     """The module with free test ports as its defaults: a real instance may hold 8123 while the tests run."""
     monkeypatch.syspath_prepend(str(LIB))
     for variable in ("HA_PORT", "HA_DEBUGPY_PORT"):
@@ -26,6 +27,7 @@ def dev_ports(monkeypatch: pytest.MonkeyPatch, socket_enabled: None) -> ModuleTy
         probe.bind(("127.0.0.1", 0))
         base = probe.getsockname()[1]
     monkeypatch.setattr(module, "HTTP_PORT", base)
+    monkeypatch.setattr(module, "REGISTRY_DIR", tmp_path / "reservations")
     return module
 
 
@@ -102,6 +104,32 @@ def test_a_taken_default_port_moves_on_and_returns_once_free(
     taken.close()
     assert dev_ports.http_port(config, fixed=False) == busy
     assert _data(config)["stable"]["server_port"] == busy
+
+
+@pytest.mark.unit
+def test_a_live_reservation_blocks_other_launchers_before_bind(
+    dev_ports: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both port selectors respect cooperating launchers even before their listeners bind."""
+    config = _config(tmp_path, dev_ports.HTTP_PORT)
+    with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"]) as launcher:
+        try:
+            monkeypatch.setenv("HA_DEBUGPY_PORT", str(dev_ports.HTTP_PORT))
+            assert dev_ports.debugpy_port(owner=launcher.pid) == dev_ports.HTTP_PORT
+            monkeypatch.delenv("HA_DEBUGPY_PORT")
+            assert dev_ports.is_free(dev_ports.HTTP_PORT)
+            with pytest.raises(dev_ports.PortError, match="reserved"):
+                dev_ports.http_port(config, fixed=True, owner=os.getpid())
+            monkeypatch.setenv("HA_PORT", str(dev_ports.HTTP_PORT))
+            with pytest.raises(dev_ports.PortError, match="reserved"):
+                dev_ports.http_port(config, fixed=False, owner=os.getpid())
+            monkeypatch.delenv("HA_PORT")
+            assert dev_ports.http_port(config, fixed=False, owner=os.getpid()) > dev_ports.HTTP_PORT
+        finally:
+            launcher.terminate()
+            launcher.wait(timeout=5)
+
+    assert dev_ports.http_port(config, fixed=False, owner=os.getpid()) == dev_ports.HTTP_PORT
 
 
 @pytest.mark.unit
