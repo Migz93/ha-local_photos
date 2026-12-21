@@ -155,6 +155,7 @@ def _live_reservations(path: Path) -> dict[str, Any]:
             or not isinstance(record, dict)
             or type(record.get("birth")) not in (int, float)
             or not isinstance(record.get("ports"), list)
+            or (record.get("config") is not None and not isinstance(record["config"], str))
             or any(type(port) is not int or not 0 < port < 65536 for port in record["ports"])
         ):
             raise PortError(f"Invalid development port registry: {path}")
@@ -163,7 +164,7 @@ def _live_reservations(path: Path) -> dict[str, Any]:
     return live
 
 
-def _reserve_port(owner: int | None, choose: Callable[[frozenset[int]], int]) -> int:
+def _reserve_port(owner: int | None, choose: Callable[[frozenset[int]], int], *, config_dir: Path | None = None) -> int:
     """Serialize cooperating launchers and keep their port reserved until they exit."""
     if owner is None:
         return choose(frozenset())
@@ -180,10 +181,15 @@ def _reserve_port(owner: int | None, choose: Callable[[frozenset[int]], int]) ->
     with os.fdopen(_private_file(REGISTRY_DIR / "lock", os.O_RDWR | os.O_CREAT), "r+b") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         live = _live_reservations(path)
-        reserved = frozenset(port for pid, record in live.items() if pid != key for port in record["ports"])
+        previous = live.get(key, {})
+        config = str(config_dir.resolve()) if config_dir is not None else previous.get("config")
+        others = [record for pid, record in live.items() if pid != key]
+        if config is not None and any(record.get("config") == config for record in others):
+            raise PortError("Another Home Assistant development launcher owns this configuration")
+        reserved = frozenset(port for record in others for port in record["ports"])
         port = choose(reserved)
-        ports = live.get(key, {}).get("ports", [])
-        live[key] = {"birth": birth, "ports": sorted({*ports, port})}
+        ports = previous.get("ports", [])
+        live[key] = {"birth": birth, "ports": sorted({*ports, port}), "config": config}
         write_json(path, live)
         return port
 
@@ -206,7 +212,9 @@ def http_port(config_dir: Path, *, fixed: bool, owner: int | None = None) -> int
     with run_lock(config_dir / ".ha_run.lock") as acquired:
         if not acquired:
             raise PortError(f"Home Assistant is already running on {config_dir}/ — stop it first")
-        return _reserve_port(owner, lambda reserved: _choose_http_port(config_dir, fixed=fixed, reserved=reserved))
+        return _reserve_port(
+            owner, lambda reserved: _choose_http_port(config_dir, fixed=fixed, reserved=reserved), config_dir=config_dir
+        )
 
 
 def _choose_http_port(config_dir: Path, *, fixed: bool, reserved: frozenset[int]) -> int:

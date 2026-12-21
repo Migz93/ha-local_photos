@@ -112,19 +112,28 @@ def test_a_live_reservation_blocks_other_launchers_before_bind(
 ) -> None:
     """Both port selectors respect cooperating launchers even before their listeners bind."""
     config = _config(tmp_path, dev_ports.HTTP_PORT)
+    other_config = tmp_path / "other"
+    other_config.mkdir()
+    _config(other_config, dev_ports.HTTP_PORT)
     with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"]) as launcher:
         try:
-            monkeypatch.setenv("HA_DEBUGPY_PORT", str(dev_ports.HTTP_PORT))
-            assert dev_ports.debugpy_port(owner=launcher.pid) == dev_ports.HTTP_PORT
+            assert dev_ports.http_port(config, fixed=False, owner=launcher.pid) == dev_ports.HTTP_PORT
+            debugpy = dev_ports.first_free(dev_ports.HTTP_PORT + 1)
+            monkeypatch.setenv("HA_DEBUGPY_PORT", str(debugpy))
+            assert dev_ports.debugpy_port(owner=launcher.pid, exclude=dev_ports.HTTP_PORT) == debugpy
             monkeypatch.delenv("HA_DEBUGPY_PORT")
             assert dev_ports.is_free(dev_ports.HTTP_PORT)
+            with pytest.raises(dev_ports.PortError, match="owns this configuration"):
+                dev_ports.http_port(config, fixed=False, owner=os.getpid())
+            assert _data(config)["stable"]["server_port"] == dev_ports.HTTP_PORT
             with pytest.raises(dev_ports.PortError, match="reserved"):
-                dev_ports.http_port(config, fixed=True, owner=os.getpid())
+                dev_ports.http_port(other_config, fixed=True, owner=os.getpid())
             monkeypatch.setenv("HA_PORT", str(dev_ports.HTTP_PORT))
             with pytest.raises(dev_ports.PortError, match="reserved"):
-                dev_ports.http_port(config, fixed=False, owner=os.getpid())
+                dev_ports.http_port(other_config, fixed=False, owner=os.getpid())
             monkeypatch.delenv("HA_PORT")
-            assert dev_ports.http_port(config, fixed=False, owner=os.getpid()) > dev_ports.HTTP_PORT
+            port = dev_ports.http_port(other_config, fixed=False, owner=os.getpid())
+            assert port > dev_ports.HTTP_PORT and port != debugpy
         finally:
             launcher.terminate()
             launcher.wait(timeout=5)
