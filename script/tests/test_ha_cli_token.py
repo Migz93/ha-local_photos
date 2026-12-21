@@ -16,7 +16,6 @@ def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ModuleType:
     module = importlib.import_module("ha_cli.client")
     token_file = tmp_path / "dev_access_token"
     token_file.write_text("seeded\n", encoding="utf-8")
-    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(module, "TOKEN_FILE", token_file)
     monkeypatch.delenv("HA_TOKEN", raising=False)
     return module
@@ -24,25 +23,12 @@ def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ModuleType:
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ("url", "linked"),
-    [
-        ("http://127.0.0.1:8123", False),
-        ("http://localhost:8124", False),
-        ("http://LocalHost:8123", False),
-        ("http://[::1]:8123", False),
-        ("http://127.0.0.1:8123", True),
-    ],
+    "url",
+    ["http://127.0.0.1:8123", "http://localhost:8124", "http://LocalHost:8123", "http://[::1]:8123"],
 )
-def test_a_loopback_target_requires_a_checkout_owned_seeded_token(client: ModuleType, url: str, linked: bool) -> None:
-    """Only an unlinked token in the checkout can be read implicitly."""
-    if linked:
-        original = client.TOKEN_FILE.with_name("separate-token")
-        client.TOKEN_FILE.rename(original)
-        client.TOKEN_FILE.symlink_to(original)
-        with pytest.raises(client.HaError, match="checkout-owned"):
-            client.read_token(url)
-    else:
-        assert client.read_token(url) == ("seeded", True)
+def test_a_loopback_target_gets_the_seeded_token(client: ModuleType, url: str) -> None:
+    """The local instance needs no setup."""
+    assert client.read_token(url) == "seeded"
 
 
 @pytest.mark.unit
@@ -70,19 +56,15 @@ def test_ha_token_is_used_for_a_remote_target(client: ModuleType, monkeypatch: p
     """A token the developer names goes wherever they point."""
     monkeypatch.setenv("HA_TOKEN", " named ")
 
-    assert client.read_token("http://192.168.1.10:8123") == ("named", False)
+    assert client.read_token("http://192.168.1.10:8123") == "named"
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ("ha_url", "argv", "expected_error"),
+    ("ha_url", "argv"),
     [
-        ("http://192.0.2.1:8123", ["states"], "set HA_TOKEN"),
-        ("http://sample-user:private-value@192.0.2.1:8123/hidden?token=private-value", ["states"], "set HA_TOKEN"),
-        ("http://127.0.0.1:8123", ["--url", "http://192.0.2.1:8123", "states"], "set HA_TOKEN"),
-        ("", ["states"], "URL is empty"),
-        ("http://127.0.0.1:8123", ["--url", " ", "states"], "URL is empty"),
-        ("http://localhost:badport", ["states"], "Invalid Home Assistant URL"),
+        ("http://192.0.2.1:8123", ["states"]),
+        ("http://127.0.0.1:8123", ["--url", "http://192.0.2.1:8123", "states"]),
     ],
 )
 def test_the_command_checks_the_url_it_connects_to(
@@ -91,51 +73,26 @@ def test_the_command_checks_the_url_it_connects_to(
     capsys: pytest.CaptureFixture[str],
     ha_url: str,
     argv: list[str],
-    *,
-    expected_error: str,
 ) -> None:
-    """Validate the effective URL before sending a token."""
+    """Both HA_URL and --url, which overrides it, end in the hint before anything is sent."""
     monkeypatch.setenv("HA_URL", ha_url)
     cli = importlib.import_module("ha_cli.__main__")
 
-    if expected_error == "set HA_TOKEN":
-        expected_exit = client.EXIT_AUTH
-    else:
-        monkeypatch.setenv("HA_TOKEN", "unused-for-invalid-url")
-        expected_exit = client.EXIT_ERROR
-    assert cli.main(argv) == expected_exit
-    stderr = capsys.readouterr().err
-    assert expected_error in stderr
-    assert "private-value" not in stderr
+    assert cli.main(argv) == client.EXIT_AUTH
+    assert "set HA_TOKEN" in capsys.readouterr().err
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("linked", [False, True])
 def test_token_metadata_needs_no_token(
-    client: ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    linked: bool,
+    client: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The token command can read local metadata without a valid URL or bearer token."""
+    """`script/ha token` only reads a local file, so a remote HA_URL does not block it."""
     commands = importlib.import_module("ha_cli.commands")
     meta = tmp_path / "meta.json"
     meta.write_text('{"expires": "soon"}', encoding="utf-8")
-    if linked:
-        other = tmp_path / "separate-meta.json"
-        meta.rename(other)
-        meta.symlink_to(other)
     monkeypatch.setattr(commands, "META_FILE", meta)
-    monkeypatch.setenv("HA_URL", "http://localhost:badport")
+    monkeypatch.setenv("HA_URL", "http://192.0.2.1:8123")
     cli = importlib.import_module("ha_cli.__main__")
 
-    result = cli.main(["token"])
-    output = capsys.readouterr()
-    if linked:
-        assert result == client.EXIT_ERROR
-        assert "checkout-owned" in output.err
-        assert output.out == ""
-    else:
-        assert result == client.EXIT_OK
-        assert "soon" in output.out
+    assert cli.main(["token"]) == client.EXIT_OK
+    assert "soon" in capsys.readouterr().out

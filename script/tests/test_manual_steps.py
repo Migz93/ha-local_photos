@@ -75,22 +75,9 @@ def test_ci_leaves_what_needs_github_or_the_tools_unchecked(tmp_path: Path, syst
 
 def test_ci_keeps_tokens_and_command_files_from_the_checks(tmp_path: Path, system_path: str) -> None:
     """A check sees none of the variables a runner uses for credentials or for passing values to later steps."""
-    names = (
-        "GH_TOKEN",
-        "GITHUB_TOKEN",
-        "GITHUB_OUTPUT",
-        "GITHUB_ENV",
-        "ACTIONS_RUNTIME_TOKEN",
-        "RUNNER_TEMP",
-        "TEMPLATE_SYNC_TARGET_PAT",
-        "PROJECT_CREDENTIAL",
-        "BASH_ENV",
-    )
-    check = " && ".join(
-        ["set -u", 'test -d "$HOME"', 'test ! -e "$HOME/.runner-home"'] + [f'test -z "${{{name}:-}}"' for name in names]
-    )
+    names = ("GH_TOKEN", "GITHUB_TOKEN", "GITHUB_OUTPUT", "GITHUB_ENV", "ACTIONS_RUNTIME_TOKEN", "RUNNER_TEMP")
+    check = " && ".join(f'test -z "${name}"' for name in names)
     project = _project(tmp_path, _step("clean-environment", check))
-    (project / ".runner-home").touch()
 
     result = _run(project, system_path, "--ci", "--ids", **dict.fromkeys(names, "set"))
 
@@ -129,7 +116,6 @@ def test_refuses_in_an_uninitialised_copy(tmp_path: Path, system_path: str) -> N
     assert not (project / "ran").exists()
 
 
-@pytest.mark.skipif(not (REPO / STEPS_FILE).is_file(), reason="blueprint-update skill is disabled")
 def test_every_step_of_the_list_has_a_check(tmp_path: Path, system_path: str) -> None:
     """The real list parses: every heading yields one id and its check."""
     text = (REPO / STEPS_FILE).read_text(encoding="utf-8")
@@ -166,25 +152,12 @@ def _job_script(job: str) -> str:
 
 
 def _comment(
-    tmp_path: Path,
-    system_path: str,
-    opened: str,
-    unchecked: str = "",
-    existing: str = "",
-    *,
-    current_sha: str = "reviewed",
+    tmp_path: Path, system_path: str, opened: str, unchecked: str = "", existing: str = ""
 ) -> tuple[subprocess.CompletedProcess[str], str]:
     fake = tmp_path / "bin"
     fake.mkdir()
     (fake / "gh").write_text(
-        "#!/usr/bin/env bash\n"
-        'if [[ "$*" == "api repos/me/mine/pulls/7 "* ]]; then\n'
-        '    printf "%s\n" "$CURRENT_SHA"\n'
-        'elif [[ "$*" == *--paginate* ]]; then\n'
-        '    printf "%s\n" "$EXISTING"\n'
-        "else\n"
-        '    echo "$*" >>calls\n'
-        "fi\n",
+        '#!/usr/bin/env bash\nif [[ "$*" == *--paginate* ]]; then echo "${EXISTING}"; else echo "$*" >>calls; fi\n',
         encoding="utf-8",
     )
     (fake / "gh").chmod(0o755)
@@ -200,8 +173,6 @@ def _comment(
             "UNCHECKED": unchecked,
             "EXISTING": existing,
             "NUMBER": "7",
-            "SHA": "reviewed",
-            "CURRENT_SHA": current_sha,
             "GITHUB_REPOSITORY": "me/mine",
             "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
             "RUNNER_TEMP": str(tmp_path),
@@ -216,46 +187,23 @@ needs_workflow = pytest.mark.skipif(not WORKFLOW.is_file(), reason="the workflow
 
 
 @needs_workflow
-@pytest.mark.parametrize(
-    ("report", "expected"),
-    [
-        pytest.param(None, 0, id="uninitialised"),
-        pytest.param("unchecked=\n", 1, id="missing-open"),
-        pytest.param("open=?,\nunchecked=\n", 1, id="malformed-open"),
-        pytest.param("open=\nunchecked=\n", 0, id="complete"),
-    ],
-)
-def test_the_check_job_only_publishes_complete_reports(
-    tmp_path: Path, system_path: str, report: str | None, expected: int
-) -> None:
-    """A skipped or incomplete check cannot clear an existing warning."""
+def test_the_check_job_leaves_an_uninitialised_copy_alone(tmp_path: Path, system_path: str) -> None:
+    """A copy that still has initialize.sh gets a skipped check, not a failed run."""
     project = _project(tmp_path, _step("ran", "touch ran"))
-    command = project / "script" / "manual-steps"
-    command.chmod(0o755)
-    if report is None:
-        (project / "initialize.sh").touch()
-    else:
-        command.write_text(f"#!/usr/bin/env bash\ncat <<'REPORT'\n{report}REPORT\n", encoding="utf-8")
-    output = tmp_path / "output"
+    (project / "script" / "manual-steps").chmod(0o755)
+    (project / "initialize.sh").touch()
+
     result = subprocess.run(
         ["bash", "-eo", "pipefail", "-c", _job_script("check")],
         cwd=project,
         capture_output=True,
         text=True,
         check=False,
-        env={
-            "PATH": system_path,
-            "HOME": str(project),
-            "RUNNER_TEMP": str(tmp_path),
-            "GITHUB_OUTPUT": str(output),
-        },
+        env={"PATH": system_path, "HOME": str(project)},
     )
 
-    assert result.returncode == expected, result.stderr
-    if report is not None and expected == 0:
-        assert output.read_text(encoding="utf-8") == report + "completed=true\n"
-    else:
-        assert not output.exists()
+    assert result.returncode == 0, result.stderr
+    assert "Nothing to check" in result.stdout
 
 
 @needs_workflow
@@ -281,12 +229,9 @@ def test_an_earlier_comment_is_updated_not_repeated(tmp_path: Path, system_path:
 
 
 @needs_workflow
-@pytest.mark.parametrize(("opened", "current_sha"), [("", "reviewed"), ("marketplace-only", "new-head")])
-def test_nothing_open_or_a_changed_head_means_no_comment(
-    tmp_path: Path, system_path: str, opened: str, current_sha: str
-) -> None:
-    """Skip comments for current checks with no open steps and for stale checks."""
-    result, calls = _comment(tmp_path, system_path, opened, "built-on-topic", current_sha=current_sha)
+def test_nothing_open_means_no_comment(tmp_path: Path, system_path: str) -> None:
+    """Unchecked steps alone are not worth a comment on every sync."""
+    result, calls = _comment(tmp_path, system_path, "", "built-on-topic")
 
     assert result.returncode == 0, result.stderr
     assert calls == ""
@@ -302,12 +247,10 @@ def test_the_comment_job_refuses_anything_but_step_ids(tmp_path: Path, system_pa
 
 
 @needs_workflow
-def test_the_workflow_is_scoped_to_the_sync_pull_request() -> None:
-    """The triggering PR branch and SHA identify which checks can be reported."""
-    workflow = WORKFLOW.read_text(encoding="utf-8")
-    assert "pull_request:" in workflow
-    assert "workflow_run:" not in workflow
-    assert "chore/template_sync_" in workflow
-    assert "github.event.pull_request.head.sha" in workflow
-    assert "if: needs.check.outputs.completed == 'true'" in workflow
-    assert "group: ${{ github.workflow }}-comment-${{ needs.find.outputs.number }}" in workflow
+@pytest.mark.skipif(not WORKFLOW.with_name("template-sync.yml").is_file(), reason="template sync is switched off")
+def test_the_workflow_follows_the_sync_workflow_by_its_name() -> None:
+    """workflow_run matches on the name, so renaming one side silently stops the comment."""
+    sync = WORKFLOW.with_name("template-sync.yml").read_text(encoding="utf-8")
+    name = next(line.removeprefix("name: ") for line in sync.splitlines() if line.startswith("name: "))
+
+    assert f'workflows: ["{name}"]' in WORKFLOW.read_text(encoding="utf-8")

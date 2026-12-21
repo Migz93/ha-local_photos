@@ -142,12 +142,7 @@ def test_a_named_cli_never_falls_back_to_another(tmp_path: Path, cli: str, signe
 @pytest.mark.parametrize(
     ("cli", "expected"),
     [
-        pytest.param(
-            "claude",
-            'claude --print --safe-mode --restricted --strict-mcp-config --mcp-config {"mcpServers":{}} '
-            "--permission-mode dontAsk --tools  --model m1",
-            id="claude",
-        ),
+        pytest.param("claude", "claude --print --tools  --model m1", id="claude"),
         pytest.param(
             "copilot",
             "copilot --silent --no-custom-instructions --deny-tool=write --deny-tool=shell --model m1",
@@ -344,9 +339,7 @@ for arg in "$@"; do
     case "$prev" in --output-last-message) echo "Review blocked: I could not read any file." >"$arg" ;; esac
     prev="$arg"
 done
-printf '%s %s\n' \
-    'exec: bwrap:' \
-    'No permissions to create a new namespace' >&2
+echo "exec: bwrap: No permissions to create a new namespace" >&2
 """
 
 
@@ -434,16 +427,9 @@ def test_the_directory_is_ignored_with_no_mise_on_path(tmp_path: Path) -> None:
     """A shim is a symlink to the mise binary, so it refuses an unknown config with no mise on PATH to find."""
     folder = _bin(tmp_path, "claude")
     (tmp_path / "repo").mkdir()
-    timer = "timeout" if shutil.which("timeout") else "perl"
-    for name in ("basename", "cat", "dirname", "grep", "mktemp", "rm", "sed", "tr", timer):
-        executable = shutil.which(name)
-        assert executable is not None
-        (folder / name).symlink_to(executable)
-    assert not shutil.which("mise", path=str(folder))
+    assert not shutil.which("mise", path=f"{folder}:/usr/bin:/bin")
 
-    result = _run(
-        tmp_path, folder, "agent_resolve && agent_review repo prompt.md", PATH=str(folder), STUB_SIGNED_IN="claude"
-    )
+    result = _run(tmp_path, folder, "agent_resolve && agent_review repo prompt.md", STUB_SIGNED_IN="claude")
 
     assert result.returncode == 0, result.stderr
     assert _ignored(result) == str(tmp_path / "repo")
@@ -664,9 +650,6 @@ def test_codex_runs_with_every_mcp_server_off(tmp_path: Path, script: str) -> No
     "listing",
     [
         pytest.param("", id="no-answer"),
-        pytest.param("  \t  ", id="whitespace-only-listing"),
-        pytest.param("[{}]", id="missing-server-name"),
-        pytest.param('[{"name": "   ", "enabled": true}]', id="whitespace-only-name"),
         pytest.param("not json", id="unreadable"),
         pytest.param('{"name": "x"}', id="not-a-list"),
         pytest.param('[{"name": "a.b", "enabled": true}]', id="name-an-override-cannot-address"),

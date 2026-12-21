@@ -23,7 +23,6 @@ esac
 if [[ $1 == api && $2 != -X ]]; then
     case "$2" in
     repos/owner/repo) echo "{\\"private\\": $PRIVATE, \\"topics\\": $TOPICS}" ;;
-    repos/owner/repo/topics) echo "${CURRENT_TOPICS:-$TOPICS}" ;;
     repos/owner/repo/rulesets) echo "${EXISTING:-[]}" ;;
     repos/owner/repo/issues*) [[ $RENOVATE == yes ]] && echo 1 || echo 0 ;;
     */contents/.github/workflows/codeql.yml) [[ $CODEQL == yes ]] || exit 1 ;;
@@ -60,7 +59,6 @@ def _run(
     codeql: bool = False,
     renovate: bool = False,
     topics: str = "[]",
-    current_topics: str = "",
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     calls = repo.parent / "calls"
     env = {
@@ -72,7 +70,6 @@ def _run(
         "CODEQL": "yes" if codeql else "no",
         "RENOVATE": "yes" if renovate else "no",
         "TOPICS": topics,
-        "CURRENT_TOPICS": current_topics,
     }
     result = subprocess.run(
         ["bash", "script/setup/github", *args],
@@ -175,18 +172,13 @@ def test_topics_stay_untouched_without_the_flag(repository: Path) -> None:
     calls, output = _setup(repository, topics='["home-assistant"]')
 
     assert _topic_writes(calls) == []
-    assert f"gh repo edit owner/repo --add-topic {TOPIC}" in output
+    assert "--built-on-topic" in output
 
 
 @pytest.mark.unit
 def test_the_flag_adds_the_topic_and_keeps_the_others(repository: Path) -> None:
     """GitHub replaces the whole list, so the existing topics go back in with the new one."""
-    calls, output = _setup(
-        repository,
-        "--built-on-topic",
-        topics='["old-topic", "mqtt"]',
-        current_topics='["home-assistant", "mqtt"]',
-    )
+    calls, output = _setup(repository, "--built-on-topic", topics='["home-assistant", "mqtt"]')
 
     assert _topic_writes(calls) == [["home-assistant", "mqtt", TOPIC]]
     assert "Optional:" not in output

@@ -11,8 +11,8 @@ integration. `--all` widens them to the whole instance.
 import json
 from typing import TYPE_CHECKING, Any
 
-from .client import EXIT_UNREACHABLE, TOKEN_FILE, HaError, display_origin
-from .instance import CONFIG_DIR, develop_run, is_unlinked_checkout_path, run_state
+from .client import EXIT_UNREACHABLE, TOKEN_FILE, HaError
+from .instance import CONFIG_DIR, develop_run, run_state
 from .output import emit_json, emit_pairs, emit_table
 
 if TYPE_CHECKING:
@@ -88,7 +88,7 @@ async def cmd_status(client: HaClient, args: argparse.Namespace) -> int:
         if args.json:
             emit_json({"reachable": False, "local_lock_held": local.running, "detail": str(err)})
         else:
-            print(f"not reachable at {display_origin(client.url)}")
+            print(f"not reachable at {client.url}")
             print(verdict)
         return EXIT_UNREACHABLE
 
@@ -100,7 +100,7 @@ async def cmd_status(client: HaClient, args: argparse.Namespace) -> int:
         return 0
     emit_pairs(
         {
-            "url": display_origin(client.url),
+            "url": client.url,
             "state": core.get("state"),
             "version": config.get("version"),
             "environment": run.get("slot") or "-",
@@ -421,17 +421,10 @@ async def cmd_setup_info(client: HaClient, args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_token() -> int:
+async def cmd_token(client: HaClient, args: argparse.Namespace) -> int:
     """Show the development token's metadata — never the token itself."""
-    if not is_unlinked_checkout_path(META_FILE):
-        raise HaError("Development token metadata needs checkout-owned storage")
+    del client, args
     if not META_FILE.is_file():
         raise HaError("no development token — run ./script/develop")
-    try:
-        metadata = json.loads(META_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as err:
-        raise HaError("Cannot read development token metadata") from err
-    if not isinstance(metadata, dict):
-        raise HaError("Invalid development token metadata")
-    emit_pairs(metadata | {"token_file": str(TOKEN_FILE)})
+    emit_pairs(json.loads(META_FILE.read_text(encoding="utf-8")) | {"token_file": str(TOKEN_FILE)})
     return 0

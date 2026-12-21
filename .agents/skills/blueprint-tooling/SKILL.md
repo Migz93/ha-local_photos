@@ -63,7 +63,7 @@ concisely by design, so this only matters for `script/test`, the one command her
 ### Other scripts
 
 ```bash
-script/develop           # start or restart this checkout's Home Assistant on its configured port
+script/develop           # take over this checkout's Home Assistant, on :8123 or the next free port (see below)
 script/ha                # query and control the running instance (see below)
 script/ha-env            # Home Assistant environments: list, add/remove latest, beta or a pinned custom, use one, refresh
 script/setup/seed-auth   # mint the token script/ha uses — run by script/develop
@@ -73,14 +73,14 @@ script/skills-check      # validate .agents/skills/ and agent protected paths (a
 script/architecture-check # conservative architecture guardrails (also part of lint / lint-check) — see below
 script/push-gate         # git's pre-push hook: clean HEAD only, then lint-check + type-check in parallel
 script/version           # read the canonical version from manifest.json
-script/second-review     # optional supplemental feedback — follow AGENTS.md for the independent review gate
+script/second-review     # a review by another agent CLI than this session's — see haci-change-review (--brief: its reviewer brief)
 script/build             # build the integration as it ships (--zip, --in-place); hook: build.post.sh
 script/decisions         # write (--check: verify) the decision record index (also part of lint / lint-check)
 script/ha-version-sync   # align the pinned Home Assistant version across config files, and mise's Python with it
 script/setup/toolchain   # install the tools mise.toml pins (--install-mise: mise itself too) — run by bootstrap
 script/setup/agent-plugins # install the haci plugins at the tag .claude/settings.json pins (--check: the 3 agents agree)
 script/haci-vendor       # copy the haci rules of the release v1 points at into .agents/instructions/ (--check)
-script/setup/github      # apply approved GitHub settings and .github/rulesets/ (--dry-run first) — see REPOSITORY_SETUP.md
+script/setup/github      # apply the GitHub settings and .github/rulesets/ (--dry-run first; --built-on-topic: only with the developer's yes) — see REPOSITORY_SETUP.md
 script/secret-scan       # betterleaks over --staged changes (the commit hook), a --range, or --all of the history
 script/clean             # remove caches, logs, build artifacts
 script/prune-blueprint   # list (--apply: remove) blueprint-only leftovers; ignore them and project-owned paths in .templatesyncignore
@@ -100,12 +100,12 @@ job proves less than it looks. What it checks, and why `ignore` is never the fix
 
 `script/architecture-check` enforces a handful of AGENTS.md rules that are source-pattern violations rather than
 runtime behaviour: `EntityDescription` hardcoding `name=`/`icon=` instead of `translation_key`, a banned
-`device_trigger.py`/`device_condition.py`/`device_action.py` file, and an unscoped `async_get_device()` call.
-It resolves tracked and untracked, non-ignored integration files with `git ls-files`, so the same script
+`device_trigger.py`/`device_condition.py`/`device_action.py` file, an unscoped `async_get_device()` call, and an
+import of Home Assistant or the rest of the integration in `api/` or `logic/`. It resolves
+tracked and untracked, non-ignored integration files with `git ls-files`, not a hardcoded domain, so the same script
 runs unmodified in the template repository and in initialized integrations. It follows common import aliases, local
 subclasses, literal dictionary unpacking, and known `DeviceRegistry` receivers. General `**kwargs`, factories, and
-values assembled through arbitrary data flow remain review concerns. Reviewers also check that `api/` and `logic/`
-stay free of Home Assistant and other integration layers.
+values assembled through arbitrary data flow remain review concerns; this is a conservative guardrail, not a proof.
 
 That is deliberately not where `tests/` lives: `tests/` is fully excluded from template sync (its imports are tied to
 one integration's domain, substituted once by `initialize.sh`), so a regression test shipped there is a one-time
@@ -148,13 +148,15 @@ Assistant design constraint, not a repository quirk.
    same imports.
 3. `script/setup/bootstrap` (or a container rebuild) to install it.
 
-Keep both pins identical. Dependabot can update `requirements.txt`, so check the matching `manifest.json` pin before merging a runtime dependency update. The maintainer owns the manifest and the Home Assistant test baseline.
+Pin versions in both, and keep them identical. Renovate raises the two files in one pull request; Dependabot skips
+`requirements.txt` on purpose, because it cannot see `manifest.json` and would split the pair. The commit type for such
+an update is `build`, which puts it into the changelog; Renovate uses it already.
 
 | File                     | Template sync  | Contents                                         |
 | ------------------------ | -------------- | ------------------------------------------------ |
 | `requirements.txt`       | ❌ excluded    | your integration's runtime dependencies          |
 | `requirements_dev.txt`   | ✅ synced      | shared development tooling — do not add app deps |
-| `requirements_test.txt`  | ❌ excluded    | project test baseline aligned with `hacs.json`   |
+| `requirements_test.txt`  | ✅ synced      | shared test dependencies                         |
 | `requirements.local.txt` | — (gitignored) | your personal extras (`ipdb`, profilers, …)      |
 
 Before adding a dependency at all, decide whether you want it: the criteria are in `AGENTS.md` § Custom Integration
@@ -181,23 +183,24 @@ applies — puts that venv ahead of mise's own Python. A new tool goes there wit
 list, which no cloud session or CI job sees. In an integration made from the blueprint, its own tools go into
 `.config/mise/conf.d/project.toml` instead: template sync overwrites `mise.toml` and never touches that file, and mise
 loads it everywhere `mise.toml` is loaded. A tool in both keeps the blueprint's version. A terminal tool only a person in the dev container uses goes into
-`mise.devcontainer.toml` instead, Set `MISE_ENV=devcontainer` inside the devcontainer to opt in. apt keeps the system
+`mise.devcontainer.toml` instead, which mise loads there through `MISE_ENV=devcontainer`. apt keeps the system
 libraries Home Assistant's wheels build against and the few tools mise has no prebuilt binary for. Python follows Home Assistant: `script/ha-version-sync` fails when the
 pin no longer satisfies Home Assistant's `requires-python`. Node is not pinned there; every environment brings one.
 
 Two bots share the updates without overlapping — a dependency raised by both would arrive twice:
 
-| What                                                                | Raised by                             | Pull request                                                                                                |
-| ------------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| GitHub Actions, npm, dev container features, `requirements_dev.txt` | Dependabot (`.github/dependabot.yml`) | weekly, minor/patch grouped per ecosystem                                                                   |
-| `mise.toml`, the mise version in workflows                          | Renovate (`.github/renovate.json`)    | weekly, one `tooling` group                                                                                 |
-| `manifest.json` + `requirements.txt`                                | Maintainer                            | Coordinate runtime dependency pins                                                                          |
-| `pytest-homeassistant`                                              | Maintainer                            | Keep the test pin aligned with the supported `hacs.json` release train                                      |
-| the agent plugin tag in the four agent settings files               | Renovate                              | one `agent plugins` pull request for all four; `script/setup/agent-plugins --check` fails on a partial bump |
+| What                                                                                                                        | Raised by                             | Pull request                                                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub Actions, npm at the root and in any documentation site under `docs/`, dev container features, `requirements_dev.txt` | Dependabot (`.github/dependabot.yml`) | weekly, minor/patch grouped per ecosystem; the documentation site is a group of its own                                                                                                                  |
+| `mise.toml`, the mise version in workflows and the dev container                                                            | Renovate (`.github/renovate.json`)    | weekly, one `tooling` group                                                                                                                                                                              |
+| `manifest.json` + `requirements.txt`                                                                                        | Renovate                              | one per package, a major waits for approval; `fix(deps)` only for a security advisory                                                                                                                    |
+| `pytest-homeassistant`                                                                                                      | Renovate                              | its own; in the blueprint together with the minimum in `hacs.json` and the READMEs, elsewhere alone: the minimum stays the project's                                                                     |
+| the agent plugin major tag in the four agent settings files                                                                 | Renovate                              | only the next major tag, one `agent plugins` pull request for all four; `script/setup/agent-plugins --check` fails on a partial bump, `script/skills-check` until `script/haci-vendor` ran on the branch |
+| the `haci.*` rules files, as the major tag moves                                                                            | the haci Rules Update workflow        | weekly, one pull request while they trail the release the tag points at                                                                                                                                  |
 
 Renovate needs its GitHub App installed on the repository and does nothing without it: no error, no pull request.
-Dependabot has no mise ecosystem, so without the App the mise tool pins move by hand.
-`toolchain-update-check.yml` keeps one issue open listing the outdated pins, and stays quiet while Renovate is
+Dependabot has no mise ecosystem, so without the App the tool pins and the runtime requirements only move by hand;
+`toolchain-update-check.yml` then keeps one issue open listing the outdated pins, and stays quiet while Renovate is
 active.
 
 **A `googleapis/release-please-action` update needs one more step:** replace
@@ -206,12 +209,14 @@ what proves `script/release-notes --apply` still writes a body release-please ca
 `mise run renovate-dry-run` shows what Renovate would raise, without opening anything. The developer-facing version of
 this section is `docs/development/DEPENDENCY_UPDATES.md`.
 
-Switching dependency ownership requires maintainer approval and coordinated changes to both bot configurations.
+To drop Dependabot and let Renovate raise everything, delete `.github/dependabot.yml` and the first two package rules
+in `.github/renovate.json`; the grouping and the release-age settings for those ecosystems are already there. Keep
+Dependabot alerts on in the repository settings either way — Renovate reads them for its security pull requests.
 
 ## Bumping the Home Assistant version
 
 ```bash
-script/ha-version-sync        # the pytest plugin and .devcontainer/.env must match the hacs.json release train; check mise's Python pin
+script/ha-version-sync        # the pytest plugin not below hacs.json, .devcontainer/.env on its train, mise's Python enough
 ```
 
 Then rebuild the container (or re-run `script/setup/bootstrap`), and:
@@ -249,13 +254,12 @@ Two layers, both sourced by the lifecycle scripts:
 | `.devcontainer/.env`       | ✅ yes             | project defaults for everyone  |
 | `.devcontainer/.env.local` | ❌ no (gitignored) | personal overrides, always win |
 
-| Variable                | Default         | Effect                                                                                                                                                                     |
-| ----------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HA_VERSION`            | `minimum`       | `latest` or `beta`: the environment bootstrap builds and activates instead; one particular release only by hand, `script/ha-env add custom <version>`                      |
-| `HA_ENVS`               | `minimum`       | environments bootstrap installs, e.g. `minimum latest beta` — [testing a newer release](../../../docs/development/CUSTOMIZATION.md#testing-against-a-newer-home-assistant) |
-| `HA_INSTALL_HACS`       | project setting | `1` installs and restores HACS in the disposable development instance. `0` skips it.                                                                                       |
-| `APT_UPDATE`            | `0`             | `1` runs `apt-get update && upgrade` during setup                                                                                                                          |
-| `INSTALL_AGENT_PLUGINS` | `1`             | `0` stops bootstrap installing the agent plugins the repository enables; the check that the agents' settings agree still runs                                              |
+| Variable                | Default   | Effect                                                                                                                                                                     |
+| ----------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HA_VERSION`            | `minimum` | `latest` or `beta`: the environment bootstrap builds and activates instead; one particular release only by hand, `script/ha-env add custom <version>`                      |
+| `HA_ENVS`               | `minimum` | environments bootstrap installs, e.g. `minimum latest beta` — [testing a newer release](../../../docs/development/CUSTOMIZATION.md#testing-against-a-newer-home-assistant) |
+| `APT_UPDATE`            | `0`       | `1` runs `apt-get update && upgrade` during setup                                                                                                                          |
+| `INSTALL_AGENT_PLUGINS` | `1`       | `0` stops bootstrap installing the agent plugins the repository enables; the check that the agents' settings agree still runs                                              |
 
 Changes require **Dev Containers: Rebuild Container**. These files are not visible to devcontainer _features_ or
 `containerEnv` — those are set at image build time and must be edited in `devcontainer.json`.
@@ -263,12 +267,14 @@ Changes require **Dev Containers: Rebuild Container**. These files are not visib
 Scripts under `script/` read the **process** environment and do not source these files. Variables that steer them are
 therefore set in a hook — `script/hooks/develop.pre.sh` for anything `script/develop` runs:
 
-| Variable            | Default                 | Effect                                              |
-| ------------------- | ----------------------- | --------------------------------------------------- |
-| `HA_DEV_TOKEN`      | `1`                     | `0` skips minting the `script/ha` token entirely    |
-| `HA_DEV_TOKEN_DAYS` | `30`                    | token lifetime; it rotates once under 7 days remain |
-| `HA_URL`            | `http://127.0.0.1:8123` | which instance `script/ha` talks to                 |
-| `HA_TOKEN`          | the seeded token file   | authenticate `script/ha` as someone else            |
+| Variable            | Default                              | Effect                                              |
+| ------------------- | ------------------------------------ | --------------------------------------------------- |
+| `HA_DEV_TOKEN`      | `1`                                  | `0` skips minting the `script/ha` token entirely    |
+| `HA_DEV_TOKEN_DAYS` | `30`                                 | token lifetime; it rotates once under 7 days remain |
+| `HA_PORT`           | `8123`, else next free               | exactly this HTTP port, or the start fails          |
+| `HA_DEBUGPY_PORT`   | `5678`, else next free               | the same for debugpy                                |
+| `HA_URL`            | the recorded port                    | which instance `script/ha` talks to                 |
+| `HA_TOKEN`          | the seeded token file, loopback only | authenticate `script/ha` as someone else            |
 
 ## Template sync
 

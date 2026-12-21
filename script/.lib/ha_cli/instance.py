@@ -18,10 +18,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
-import signal
-import stat
-import subprocess
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -61,110 +58,45 @@ def run_lock() -> Generator[bool]:
     same file, so holding it means Home Assistant cannot start underneath us,
     and failing to take it means Home Assistant is already running.
     """
-    flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
-    with os.fdopen(os.open(LOCK_FILE, flags, 0o600), "r+", encoding="utf-8") as handle:
-        lock_stat = os.fstat(handle.fileno())
-        if not stat.S_ISREG(lock_stat.st_mode) or lock_stat.st_nlink != 1:
-            raise OSError(f"Home Assistant lock is not a regular unshared file: {LOCK_FILE}")
+    with LOCK_FILE.open("a+", encoding="utf-8") as handle:
         try:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             yield False
         else:
-            # A maintenance lock must never advertise the previous process as its owner.
-            handle.seek(0)
-            handle.truncate()
-            handle.flush()
             yield True
 
 
 def run_state(lock_file: Path | None = None) -> RunState:
     """Return whether a local Home Assistant currently holds its run lock."""
     lock_file = lock_file or LOCK_FILE
-    flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
-    running = False
+    if not lock_file.is_file():
+        return RunState(running=False)
     try:
-        with os.fdopen(os.open(lock_file, flags), "rb") as handle:
-            lock_stat = os.fstat(handle.fileno())
-            if not stat.S_ISREG(lock_stat.st_mode):
-                return RunState(running=False)
+        with lock_file.open("a+", encoding="utf-8") as handle:
             try:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 running = True
             else:
-                return RunState(running=False)
-            if lock_stat.st_nlink != 1:
-                return RunState(running=True)
+                running = False
+            handle.seek(0)
             raw = handle.read().strip()
-    except FileNotFoundError:
-        return RunState(running=running)
     except OSError:
-        return RunState(running=True)
+        return RunState(running=False)
 
-    if not raw:
-        return RunState(running=True)
+    if not running or not raw:
+        return RunState(running=running)
     try:
         info = json.loads(raw)
         started = datetime.fromtimestamp(float(info["start_ts"]), tz=UTC)
-    except ValueError, KeyError, TypeError, OverflowError, OSError:
+    except ValueError, KeyError, TypeError:
         return RunState(running=True)
-    pid = info.get("pid")
-    return RunState(running=True, pid=pid if type(pid) is int else None, started=started)
+    return RunState(running=True, pid=info.get("pid"), started=started)
 
 
-def is_unlinked_checkout_path(path: Path) -> bool:
-    """Return whether a path is inside this checkout and crosses no symbolic link."""
-    checkout = Path.cwd()
-    absolute = path.absolute()
-    if not absolute.is_relative_to(checkout):
-        return False
-    for part in absolute.relative_to(checkout).parts:
-        if part == "..":
-            return False
-        checkout /= part
-        if checkout.is_symlink():
-            return False
-    return True
-
-
-def stop_development_instances(config_root: Path) -> None:
-    """Signal only Home Assistant processes holding this checkout's configuration locks."""
-    checkout = Path.cwd()
-    default_config = checkout / "config"
-    config_root = config_root.absolute()
-    for root in (default_config, config_root):
-        if not is_unlinked_checkout_path(root):
-            raise RuntimeError(f"Refusing to stop Home Assistant through a linked configuration root: {root}")
-    for lock in (default_config / ".ha_run.lock", *config_root.glob("*/.ha_run.lock")):
-        if lock.is_symlink() or lock.parent.is_symlink():
-            continue
-        state = run_state(lock)
-        if not state.running:
-            continue
-        if not isinstance(state.pid, int) or state.pid <= 1:
-            raise RuntimeError(f"Cannot identify the running Home Assistant for {lock.parent}")
-        argv = subprocess.run(
-            ["ps", "-ww", "-p", str(state.pid), "-o", "command="], capture_output=True, text=True, check=False
-        )
-        suffix = f" --config {lock.parent} --debug"
-        executable, marker, tail = argv.stdout.strip().rpartition(suffix)
-        if (
-            argv.returncode
-            or not executable
-            or not marker
-            or tail
-            or Path(executable.rsplit(maxsplit=1)[-1]).name != "hass"
-        ):
-            raise RuntimeError(f"The lock for {lock.parent} does not identify a Home Assistant development process")
-        try:
-            os.kill(state.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            continue
-
-
-def develop_run() -> dict[str, str]:
-    """Return what script/develop recorded about the instance it last started: environment, version, who."""
+def develop_run() -> dict[str, Any]:
+    """Return what script/develop recorded about the instance it last started: environment, version, ports, who."""
     try:
         return json.loads(DEVELOP_RUN.read_text(encoding="utf-8"))
     except OSError, ValueError:

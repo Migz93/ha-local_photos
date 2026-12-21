@@ -150,16 +150,17 @@ later instead. Commit separately from phase 5.
 
 ## Phase 5 — Restructure into the blueprint layout
 
-Only now move code within the integration layout described in `docs/development/ARCHITECTURE.md` and the
-"Integration Structure" section of [`AGENTS.md`](../../../AGENTS.md). Obtain project approval for new top-level
-packages, including `logic/`, before creating them.
+Only now move code into `api/`, `coordinator/`, `entity/`, `config_flow_handler/`, `<platform>/`, `service_actions/`,
+`utils/` and, where the integration computes, `logic/`, as described in `docs/development/ARCHITECTURE.md` and the
+"Integration Structure" section of
+[`AGENTS.md`](../../../AGENTS.md).
 
 This is file movement and import rewriting, not redesign. Three things to be deliberate about:
 
 - The blueprint keeps a thin `config_flow.py` shim at the top level and the real flow in `config_flow_handler/`.
   Home Assistant discovers the flow through the shim, so it must stay.
 - One entity class per file. Splitting a large platform module is the main real work of this phase.
-- Review changes to `api/` and `logic/` for imports of Home Assistant or other integration layers.
+- `api/` and `logic/` must stay free of Home Assistant, which `script/architecture-check` enforces
   ([`blueprint.logic`](../../instructions/blueprint.logic.instructions.md)); what cannot be stays in `coordinator/`.
 
 After moving, re-run the full validation and re-verify the phase 0 contract. Unique IDs and translation keys are the
