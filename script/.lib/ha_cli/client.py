@@ -16,7 +16,7 @@ import aiohttp
 from aiohttp.abc import AbstractResolver, ResolveResult
 from yarl import URL
 
-from .instance import CONFIG_DIR, LOCK_FILE, is_unlinked_checkout_path, run_state
+from .instance import CONFIG_DIR, LOCK_FILE, develop_run, is_unlinked_checkout_path, run_state
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -69,9 +69,14 @@ class HaError(Exception):
         self.status = status
 
 
-def default_url() -> str:
-    """Return the configured URL or the normal local development endpoint."""
-    return os.environ.get("HA_URL", DEFAULT_URL)
+def default_url() -> str | None:
+    """Use the recorded development port only with the checkout-owned seeded token."""
+    if "HA_URL" in os.environ:
+        return os.environ["HA_URL"]
+    if os.environ.get("HA_TOKEN"):
+        return None
+    port = develop_run().get("port")
+    return f"http://127.0.0.1:{port}" if type(port) is int and 0 < port < 65536 else DEFAULT_URL
 
 
 def unreachable(url: str) -> HaError:

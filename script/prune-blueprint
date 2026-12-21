@@ -162,6 +162,45 @@ if [[ -f $SECTION_FILE ]]; then
     done < <(grep -oE '^\.agents/skills/[^/]+/?$' "$SYNC_IGNORE" 2>/dev/null || true)
 fi
 
+# With both one-time skills gone, remove only the exact paragraph shipped by the blueprint.
+# shellcheck disable=SC2016 # the backticks are the catalogue's Markdown, matched literally
+ONE_TIME_FIRST='`blueprint-scaffold` and `blueprint-import` are one-time skills: each ends with a step that removes itself once its'
+ONE_TIME_SECOND='job is done. Leaving them in place costs context in every later session.'
+if [[ -f $SECTION_FILE && ! -e .agents/skills/blueprint-scaffold && ! -e .agents/skills/blueprint-import ]] &&
+    grep -qF "$ONE_TIME_FIRST" "$SECTION_FILE"; then
+    # Append a removal flag so command substitution preserves any trailing blank lines.
+    pruned=$(awk -v first="$ONE_TIME_FIRST" -v second="$ONE_TIME_SECOND" '
+        {
+            line = $0
+            sub(/\r$/, "", line)
+            if (pending) {
+                pending = 0
+                if (line == second) { removed = skip_blank = 1; next }
+                print saved
+            }
+            if (skip_blank) {
+                skip_blank = 0
+                if (line ~ /^[[:space:]]*$/) next
+            }
+            if (line == first) { saved = $0; pending = 1; next }
+            print
+        }
+        END {
+            if (pending) print saved
+            printf "%d", removed
+        }
+    ' "$SECTION_FILE")
+    if [[ $pruned == *1 ]]; then
+        found=$((found + 1))
+        if $APPLY; then
+            printf '%s' "${pruned%1}" >"$SECTION_FILE"
+            log_success "Removed the catalogue paragraph about the retired one-time skills"
+        else
+            log_info "Would remove the catalogue paragraph about the retired one-time skills"
+        fi
+    fi
+fi
+
 # The base branch still has the project's own lines in the files the sync replaced; carry them into their successors.
 if [[ -n $BASE ]] && $APPLY && ! $ALLOW_UNINITIALIZED; then
     while IFS=' ' read -r kind detail; do
