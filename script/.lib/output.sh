@@ -128,13 +128,31 @@ resolve_venv_path() {
     return 1
 }
 
+ha_venv_in_container() {
+    [[ -n ${REMOTE_CONTAINERS:-} || -n ${CODESPACES:-} ]]
+}
+
+# Whether this is a local checkout: its root is .local/ha-venv-host, and .local/ha-venv links to it, as the dev
+# container links the same name to its volume. CI keeps the root itself at .local/ha-venv.
+ha_venv_is_host() {
+    ! ha_venv_in_container && [[ -z ${GITHUB_ACTIONS:-} ]]
+}
+
+ha_venv_link_host() {
+    ln -sfn ha-venv-host .local/ha-venv
+}
+
 # Print where bootstrap keeps the venv here: a named volume in the dev container, the workspace everywhere else.
 ha_venv_preferred_path() {
-    if [[ -n ${REMOTE_CONTAINERS:-} || -n ${CODESPACES:-} ]]; then
+    if ha_venv_in_container; then
         printf '%s' "$HOME/ha-venv"
     elif [[ -n ${GITHUB_ACTIONS:-} ]]; then
         printf '%s' "${GITHUB_WORKSPACE:-$PWD}/.local/ha-venv"
     else
+        # Back from the dev container, the link still points at its volume; the host's root beside it is intact.
+        if [[ -L .local/ha-venv && ! -e .local/ha-venv && -d .local/ha-venv-host ]]; then
+            ha_venv_link_host
+        fi
         printf '%s' "$PWD/.local/ha-venv"
     fi
 }
@@ -176,37 +194,18 @@ ha_current_slot() {
     printf '%s' "${link##*/}"
 }
 
-# Keep optional development configurations under the disposable config tmpfs when present.
-ha_extra_config_root() {
-    if command -v mountpoint >/dev/null && mountpoint -q config && [[ $(stat -f -c %T config 2>/dev/null) == tmpfs ]]; then
-        printf 'config/.ha-envs'
-    else
-        printf '.local/ha-config'
-    fi
-}
-
 # Whether a local Home Assistant runs in any environment: one holds the lock on its config directory's run lock.
 ha_running() {
-    local extra_config_root
-    extra_config_root=$(ha_extra_config_root)
-    python3 - config/.ha_run.lock "$extra_config_root"/*/.ha_run.lock <<'PY'
-import fcntl, os, stat, sys
-flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+    python3 - config/.ha_run.lock .local/ha-config/*/.ha_run.lock <<'PY'
+import fcntl, sys
 for name in sys.argv[1:]:
     try:
-        with os.fdopen(os.open(name, flags), "rb") as handle:
-            lock_stat = os.fstat(handle.fileno())
-            if not stat.S_ISREG(lock_stat.st_mode):
-                continue
-            try:
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                sys.exit(0)
-    except FileNotFoundError:
-        continue
-    except OSError:
-        # Maintenance cannot proceed unless this lock can be ruled out.
+        with open(name, "a") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
         sys.exit(0)
+    except OSError:
+        continue
 sys.exit(1)
 PY
 }
@@ -221,6 +220,7 @@ ha_running_slot() {
 }
 
 # Print who runs this script: an agent where the agent says so in its environment, the developer otherwise.
+# show_dev_login also relies on it to withhold a password, so a new agent marker belongs here.
 ha_actor() {
     if [[ -n ${AI_AGENT:-} ]]; then
         printf 'agent (%s)' "${AI_AGENT%%_*}"
@@ -231,6 +231,15 @@ ha_actor() {
     fi
 }
 
+# Show the UI login of the account seed-auth created in config directory $1, not into captured output (preview
+# servers, CI, pipes) and, best effort, not to an agent: agents are denied the password file.
+show_dev_login() {
+    local storage="$1/.storage" user
+    [[ -t 1 && $(ha_actor) == developer && -s $storage/dev_password ]] || return 0
+    user="$(jq -er '.data.users[0].username | select(length > 0)' "$storage/auth_provider.homeassistant" 2>/dev/null)" || return 0
+    log_info "UI login as first created: ${user} / $(<"$storage/dev_password")"
+}
+
 # Print the config directory of the active Home Assistant environment, relative to the repository root:
 # config/ for minimum (and for a venv without environments), its own directory for every other one.
 ha_config_dir() {
@@ -238,7 +247,7 @@ ha_config_dir() {
     slot="$(ha_current_slot)"
     case "$slot" in
     "" | minimum) printf 'config' ;;
-    *) printf '%s/%s' "$(ha_extra_config_root)" "$slot" ;;
+    *) printf '.local/ha-config/%s' "$slot" ;;
     esac
 }
 
@@ -387,14 +396,13 @@ _finish_run() {
 # script gets them whether or not the calling shell activated mise — an agent's shell, a cloud session and a git hook
 # usually have not. Without mise, or before the checkout trusts mise.toml, nothing changes.
 use_mise_env() {
-    local mise_bin script installed="$HOME/.local/bin/mise"
-    [[ -f mise.toml ]] || return 0
+    local mise_bin script
     mise_bin="$(command -v mise 2>/dev/null || true)"
-    if [[ -z $mise_bin ]] || ! script="$(MISE_HIDE_UPDATE_WARNING=1 "$mise_bin" env -s bash 2>/dev/null)"; then
-        [[ $mise_bin != "$installed" && -x $installed ]] || return 0
-        script="$(PATH="$HOME/.local/bin:$PATH" MISE_HIDE_UPDATE_WARNING=1 "$installed" env -s bash 2>/dev/null)" || return 0
-        export PATH="$HOME/.local/bin:$PATH"
+    if [[ -z $mise_bin && -x "$HOME/.local/bin/mise" ]]; then
+        mise_bin="$HOME/.local/bin/mise"
     fi
+    [[ -n $mise_bin && -f mise.toml ]] || return 0
+    script="$(MISE_HIDE_UPDATE_WARNING=1 "$mise_bin" env -s bash 2>/dev/null)" || return 0
     eval "$script"
     export _BLUEPRINT_MISE_ENV="$PWD"
 }

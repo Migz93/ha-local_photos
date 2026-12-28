@@ -4,13 +4,18 @@
 # The checks are shell commands from a Markdown file on the sync branch. The job that runs them gets a read-only token
 # and passes it to none of them; the job that may comment runs nothing from the repository and takes only step ids.
 #
-# Pull request events identify the exact sync PR and revision. Use script/manual-steps locally when GitHub requires approval.
+# pull_request covers a sync pull request opened with TEMPLATE_SYNC_TARGET_PAT, including the one that adds this file.
+# GitHub starts no pull_request run for one opened with the default token, so workflow_run covers that.
 
 name: Template Sync Manual Steps
 
-on:
+on: # zizmor: ignore[dangerous-triggers] follows this repository's own sync, which runs on a schedule or by hand
   pull_request:
     types: [opened, reopened, synchronize]
+  workflow_run:
+    workflows: ["Sync from Blueprint Template"]
+    types: [completed]
+  workflow_dispatch:
 
 permissions: {}
 
@@ -23,10 +28,14 @@ jobs:
   find:
     name: Find the sync pull request
     if: >-
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      startsWith(github.event.pull_request.head.ref, 'chore/template_sync_')
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'skipped') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'chore/template_sync'))
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    permissions:
+      pull-requests: read # find the open sync pull request
     outputs:
       number: ${{ steps.find.outputs.number }}
       sha: ${{ steps.find.outputs.sha }}
@@ -34,9 +43,21 @@ jobs:
       - name: Find the sync pull request
         id: find
         env:
+          GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          if [[ -z "${NUMBER}" ]]; then
+            pr=$(gh pr list --repo "${GITHUB_REPOSITORY}" --label template-sync --state open \
+              --json number,headRefOid,isCrossRepository,createdAt \
+              --jq 'map(select(.isCrossRepository | not)) | sort_by(.createdAt) | last // empty')
+            if [[ -z "${pr}" ]]; then
+              echo "No open template sync pull request"
+              exit 0
+            fi
+            NUMBER=$(jq -r .number <<<"${pr}")
+            SHA=$(jq -r .headRefOid <<<"${pr}")
+          fi
           { echo "number=${NUMBER}"; echo "sha=${SHA}"; } >> "${GITHUB_OUTPUT}"
 
   check:
@@ -50,7 +71,6 @@ jobs:
     outputs:
       open: ${{ steps.check.outputs.open }}
       unchecked: ${{ steps.check.outputs.unchecked }}
-      completed: ${{ steps.check.outputs.completed }}
     steps:
       - name: Checkout the sync branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,23 +87,16 @@ jobs:
           fi
           script/manual-steps --ci --ids > "${RUNNER_TEMP}/steps.txt"
           cat "${RUNNER_TEMP}/steps.txt"
-          mapfile -t results < "${RUNNER_TEMP}/steps.txt"
-          if (( ${#results[@]} != 2 )) ||
-            [[ ! ${results[0]} =~ ^open=[a-z0-9\ -]*$ || ! ${results[1]} =~ ^unchecked=[a-z0-9\ -]*$ ]]; then
-            echo "::error::Expected one open list and one unchecked list"
-            exit 1
-          fi
-          printf '%s\n' "${results[@]}" 'completed=true' >> "${GITHUB_OUTPUT}"
+          grep -E '^(open|unchecked)=[a-z0-9 -]*$' "${RUNNER_TEMP}/steps.txt" >> "${GITHUB_OUTPUT}"
 
   comment:
     name: Comment the open steps
     needs: [find, check]
-    if: needs.check.outputs.completed == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
-    # Serialize updates for the same pull request.
+    # Two events can report on one pull request at once; taking turns keeps it to one comment.
     concurrency:
-      group: ${{ github.workflow }}-comment-${{ needs.find.outputs.number }}
+      group: ${{ github.workflow }}-comment
       cancel-in-progress: false
     permissions:
       pull-requests: write # comment on the sync pull request
@@ -92,15 +105,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ needs.find.outputs.number }}
-          SHA: ${{ needs.find.outputs.sha }}
           OPEN: ${{ needs.check.outputs.open }}
           UNCHECKED: ${{ needs.check.outputs.unchecked }}
         run: |
-          current=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${NUMBER}" --jq 'select(.state == "open") | .head.sha')
-          if [[ "${current}" != "${SHA}" ]]; then
-            echo "The template sync pull request changed while checks ran"
-            exit 0
-          fi
           marker='<!-- blueprint-manual-steps -->'
           bullets() {
             local id ids

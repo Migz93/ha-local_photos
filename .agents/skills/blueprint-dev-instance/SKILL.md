@@ -29,7 +29,7 @@ Start it in the background — it runs until stopped. If Home Assistant is unres
 checkout's own instance first. Never `pkill` `hass` or `debugpy` by name — other checkouts run theirs on the same host.
 
 **The port is not always 8123.** When something else answers there, `script/develop` takes the next free one, debugpy
-likewise from 5678 when configuration.yaml uses the HA_DEBUGPY_PORT environment variable. Take the URL from the start banner, `script/ha status` or `.local/ha-develop.json`;
+likewise from 5678. Take the URL from the start banner, `script/ha status` or `.local/ha-develop.json`;
 `HA_PORT=<port>` asks for exactly one. In a dev container, and for a port set under Settings > System > Network, a
 taken port ends the start. Never stop the process that holds it.
 
@@ -87,7 +87,7 @@ here:
 - The recorder's `commit_interval` is 30 s in `config/configuration.yaml`.
 - `script/setup/seed-auth` takes Home Assistant's own `.ha_run.lock` before it writes into `config/.storage/`.
 - `config/.storage/auth`, `dev_access_token` and `dev_password` are read-denied: they are credentials, not debugging
-  material.
+  material. `script/develop` shows the dev login on the developer's terminal; never read or quote it from there.
 
 | Question                                           | Use                                         |
 | -------------------------------------------------- | ------------------------------------------- |

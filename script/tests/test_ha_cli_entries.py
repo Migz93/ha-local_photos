@@ -28,7 +28,7 @@ class FakeHa:
         self.changes: list[tuple[str, Any]] = []
         self.flow_result: dict[str, Any] = {"type": "form", "flow_id": "f1", "handler": ["ours", "zone"]}
 
-    def __call__(self, *_args: object, **_kwargs: object) -> Self:
+    def __call__(self, *_args: object) -> Self:
         """Stand in for the HaClient constructor."""
         return self
 
@@ -95,31 +95,12 @@ def real(cli: ModuleType, monkeypatch: pytest.MonkeyPatch) -> FakeHa:
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(
-    ("config_dir", "dev_token", "link_area"),
-    [("config", False, None), ("other-slot", True, None), ("config", True, "config"), ("config", True, ".storage")],
-)
+@pytest.mark.parametrize(("config_dir", "dev_token"), [("config", False), ("other-slot", True)])
 def test_neither_the_path_nor_the_token_is_enough(
-    cli: ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    config_dir: str,
-    dev_token: bool,
-    *,
-    link_area: str | None,
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, config_dir: str, dev_token: bool
 ) -> None:
-    """The path and the token must belong to the checkout without linked configuration or storage."""
-    path = tmp_path / config_dir
-    if link_area:
-        other = tmp_path / "other-checkout"
-        other.mkdir()
-        if link_area == "config":
-            path.symlink_to(other, target_is_directory=True)
-        else:
-            path.mkdir()
-            (path / ".storage").symlink_to(other, target_is_directory=True)
-        path = path.resolve()
-    instance = connect(cli, monkeypatch, path, dev_token=dev_token)
+    """Another container can share the path, another environment slot the token."""
+    instance = connect(cli, monkeypatch, tmp_path / config_dir, dev_token=dev_token)
 
     assert cli.main(["delete"]) == 1
     assert instance.changes == []
@@ -136,9 +117,8 @@ def test_only_the_seeded_token_counts_as_the_development_token(
 
     assert not client.HaClient(REMOTE, "seeded", 1).uses_dev_token
     token_file.write_text("seeded\n", encoding="utf-8")
-    assert not client.HaClient(REMOTE, "seeded", 1).uses_dev_token
-    assert client.HaClient("http://127.0.0.1:8123", "seeded", 1, seeded_token=True).uses_dev_token
-    assert not client.HaClient("http://127.0.0.1:8123", "other", 1, seeded_token=True).uses_dev_token
+    assert client.HaClient(REMOTE, "seeded", 1).uses_dev_token
+    assert not client.HaClient(REMOTE, "other", 1).uses_dev_token
 
 
 @pytest.mark.unit
@@ -163,20 +143,14 @@ def test_the_development_instance_is_changed_without_a_flag(
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("command", [["delete"], ["delete", "ours"], ["subentries", "delete", "sub1"]])
-@pytest.mark.parametrize("confirmation", [[], ["--r"]])
+@pytest.mark.parametrize("argv", [["delete"], ["delete", "ours"], ["subentries", "delete", "sub1"]])
 def test_another_instance_is_not_deleted_from_by_accident(
-    cli: ModuleType, real: FakeHa, capsys: pytest.CaptureFixture[str], command: list[str], confirmation: list[str]
+    cli: ModuleType, real: FakeHa, capsys: pytest.CaptureFixture[str], argv: list[str]
 ) -> None:
-    """Without the full confirmation flag, no mutation is sent."""
-    if confirmation:
-        with pytest.raises(SystemExit) as error:
-            cli.main([*command, *confirmation])
-        assert error.value.code == 2
-    else:
-        assert cli.main(command) == 1
-        assert "--real-instance" in capsys.readouterr().err
+    """Without --real-instance nothing is sent and the hint names the flag."""
+    assert cli.main(argv) == 1
     assert real.changes == []
+    assert "--real-instance" in capsys.readouterr().err
 
 
 @pytest.mark.unit

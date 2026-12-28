@@ -15,13 +15,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tomllib
 
 RENOVATE_CONFIG = Path(".github/renovate.json")
-
-TOML_QUOTED_KEY = r""""(?:\\.|[^"\\\n])*"|'[^'\n]*'"""
-TOML_KEY_PART = rf"(?:{TOML_QUOTED_KEY}|[A-Za-z0-9_:@/-]+)"
-TOML_KEY = rf"{TOML_KEY_PART}(?:[ \t]*\.[ \t]*{TOML_KEY_PART})*"
 
 # The managers Dependabot and Renovate both raise here, with Renovate's default file patterns. Each pattern names the
 # dependency (`key`), its version (`version`) and the text a restore replaces (`value`).
@@ -29,10 +24,10 @@ MANAGERS: dict[str, tuple[list[str], re.Pattern[str]]] = {
     "mise": (
         [r"(^|/)\.?mise\.toml$", r"(^|/)\.?mise/config\.toml$"],
         # A key starts its line or follows the brace or comma of an inline table; its version is the string itself
-        # or the `version` entry of a table, `key = { version = "1" }`. Key tokens do not consume the separator.
+        # or the `version` entry of a table, `key = { version = "1" }`.
         re.compile(
-            rf"""(?:^|[{{,])[ \t]*(?P<key>{TOML_KEY})[ \t]*=[ \t]*"""
-            r"""(?P<tool_options>\{[^{}\n]*?\bversion[ \t]*=[ \t]*)?(?P<value>"(?P<version>\d[^"\n]*)")""",
+            r"""(?:^|[{,])[ \t]*(?P<key>(?:"[^"\n]*"|'[^'\n]*'|[A-Za-z0-9_.:@/-])+)[ \t]*=[ \t]*"""
+            r"""(?:\{[^{}\n]*?\bversion[ \t]*=[ \t]*)?(?P<value>"(?P<version>\d[^"\n]*)")""",
             re.MULTILINE,
         ),
     ),
@@ -54,12 +49,10 @@ MANAGERS: dict[str, tuple[list[str], re.Pattern[str]]] = {
 PRE_RELEASE = re.compile(r"[-._]?(dev|a|alpha|b|beta|c|rc|pre|preview)[-._]?(\d*)", re.IGNORECASE)
 PRE_RELEASE_ORDER = {"dev": 0, "a": 1, "alpha": 1, "b": 2, "beta": 2, "c": 3, "rc": 3, "pre": 3, "preview": 3}
 
-TOML_STRING = re.compile(TOML_QUOTED_KEY)
-TOML_TABLE = re.compile(rf"^[ \t]*\[\[?[ \t]*(?P<table>{TOML_KEY})[ \t]*\]\]?[ \t]*(?:#.*)?$", re.MULTILINE)
+TOML_STRING = re.compile(r""""[^"\n]*"|'[^'\n]*'""")
+TOML_TABLE = re.compile(r"^\[+(?P<table>[^\[\]\s].*?)\]+[ \t]*(?:#.*)?$", re.MULTILINE)
 
-TOML_INLINE_OWNER = re.compile(rf"^[ \t]*(?P<key>{TOML_KEY})[ \t]*=")
-
-Occurrence = tuple[str, tuple[int, int], str, str]
+Occurrence = tuple[str, tuple[int, int], str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,27 +127,9 @@ def readers(settings: dict) -> list[Reader]:
     return found
 
 
-def toml_key_path(key: str) -> tuple[str, ...]:
-    """Interpret quoted and dotted paths using TOML's key syntax."""
-    try:
-        value = tomllib.loads(f"{key} = ''")
-    except tomllib.TOMLDecodeError:
-        return ()
-    parts: list[str] = []
-    while isinstance(value, dict):
-        ((part, value),) = value.items()
-        parts.append(part)
-    return tuple(parts)
-
-
-def mise_tools_table(path: tuple[str, ...]) -> bool:
-    """A workspace tools table or the tools table of a named task."""
-    return path == ("tools",) or (len(path) == 3 and path[0] == "tasks" and path[2] == "tools")
-
-
 def pins(text: str, reader: Reader) -> dict[str, list[Occurrence]]:
     """
-    Return each pin in file order: (version, span of the value, value, display name).
+    Return every pin a reader finds, in file order: (version, span of the value, value).
 
     Grouped per dependency; in TOML per table and dependency, so that one tool pinned in two tables is never compared
     across them. In a ``[tools.<name>]`` table the dependency of ``version`` is the table's name.
@@ -165,36 +140,16 @@ def pins(text: str, reader: Reader) -> dict[str, list[Occurrence]]:
     tables = list(TOML_TABLE.finditer(text)) if reader.toml else []
     for match in reader.pattern.finditer(text):
         key = reader.key or match["key" if "key" in groups else "depName"]
-        lookup, label = key, key
         if reader.toml:
             before = text[text.rfind("\n", 0, match.start()) + 1 : match.start()]
-            unquoted = TOML_STRING.sub("", before)
-            if "#" in unquoted:
+            if "#" in TOML_STRING.sub("", before):
                 continue
             table = next((header["table"] for header in reversed(tables) if header.start() < match.start()), "")
-            table_path = toml_key_path(table) if table else ()
-            key_path = toml_key_path(key) or (key,)
-            pin_path = table_path + key_path
-            separator = text[match.start()]
-            if separator in "{,":
-                # Only the first level of a tools inline table holds tool pins. Nested fields are tool options.
-                owner = TOML_INLINE_OWNER.match(before)
-                depth = unquoted.count("{") - unquoted.count("}")
-                if not owner or depth != (1 if separator == "," else 0):
-                    continue
-                tools_path = table_path + toml_key_path(owner["key"])
-                if not mise_tools_table(tools_path):
-                    continue
-                pin_path = tools_path + key_path
-            label = ".".join(key_path)
-            if pin_path[-1] == "version" and mise_tools_table(pin_path[:-2]) and not match["tool_options"]:
-                pin_path = pin_path[:-1]
-                if key_path == ("version",):
-                    label = pin_path[-1]
-            elif not mise_tools_table(pin_path[:-1]) and (pin_path != ("min_version",) or match["tool_options"]):
-                continue
-            lookup = repr(pin_path)
-        found.setdefault(lookup, []).append((match[version], match.span(value), match[value], label))
+            key = key.replace('"', "").replace("'", "")
+            if key == "version" and table.startswith("tools."):
+                key = table.removeprefix("tools.").strip("\"'")
+            key = f"{table}\n{key}"
+        found.setdefault(key, []).append((match[version], match.span(value), match[value]))
     return found
 
 
@@ -222,27 +177,23 @@ def guard(base: str, *, fix: bool) -> list[Restore]:
         if before is None:
             continue
         text = Path(path).read_text(encoding="utf-8")
-        replacements: dict[tuple[int, int], tuple[str, Restore]] = {}
+        replacements: set[tuple[tuple[int, int], str]] = set()
         for reader in applicable:
             kept = pins(before, reader)
             for key, occurrences in pins(text, reader).items():
-                for (version, span, _, label), (old_version, _, old_value, _) in zip(
+                for (version, span, _), (old_version, _, old_value) in zip(
                     occurrences, kept.get(key, []), strict=False
                 ):
                     if lower(version, old_version):
-                        restore = Restore(path, label, version, old_version)
-                        replacements.setdefault(span, (old_value, restore))
-        untouched = len(text)
-        for start, end in sorted(replacements, reverse=True):
-            # Two readers can find one pin, one with the quotes and one without. Keep only the applied span.
-            if end > untouched:
-                continue
-            value, restore = replacements[start, end]
-            restores.append(restore)
-            if fix:
-                text = text[:start] + value + text[end:]
-            untouched = start
+                        restores.append(Restore(path, key.rpartition("\n")[2], version, old_version))
+                        replacements.add((span, old_value))
         if fix and replacements:
+            untouched = len(text)
+            for (start, end), value in sorted(replacements, reverse=True):
+                # Two readers can find one pin, one with the quotes and one without: the inner value is enough.
+                if end <= untouched:
+                    text = text[:start] + value + text[end:]
+                    untouched = start
             Path(path).write_text(text, encoding="utf-8")
     return list(dict.fromkeys(restores))
 

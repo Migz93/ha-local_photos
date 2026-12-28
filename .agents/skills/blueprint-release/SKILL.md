@@ -114,7 +114,20 @@ Release-As: 1.2.0-beta.1
 - **Always the hyphen form** — `1.2.0-beta.1`, `1.2.0-rc.1`. release-please reads `1.2.0b1` as `1.2.0` and ships
   a regular release to every user.
 - **Every version of the beta series takes its own footer** — `-beta.2`, then `Release-As: 1.2.0` for the release
-  itself. Without one, release-please derives the next version from the commits again.
+  itself. Without one, release-please derives the next version from the commits again: a `fix` merged after
+  `1.2.0-beta.1` plans `1.2.1-beta.1`, not `1.2.0-beta.2`.
+- **Recovering a release pull request that planned the wrong version** — it belongs to the bot, so a footer in its
+  description does nothing. Open a pull request of your own whose last description line is
+  `Release-As: 1.2.0-beta.2`; squash merging puts it into the commit body, and an empty commit is enough. The next
+  release-please run re-plans the release pull request: title and both version files change.
+- **The notes of the final release cover only the last beta.** release-please takes the latest release, pre-releases
+  included, as its base, so `1.2.0` after `1.2.0-beta.2` lists only what came after the beta — in `CHANGELOG.md` and in
+  the GitHub release body the Marketplace shows. A user who skips betas goes from `1.1.0` to `1.2.0` and misses the
+  beta's features and any `BREAKING CHANGE`. Before merging the release pull request for a final version, go through
+  the commits since the last final tag (`git log --oneline "$(git describe --tags --abbrev=0 --exclude '*-*')..HEAD"`)
+  and add what is missing to the notes by hand, breaking changes first. `script/release-notes` takes the last final
+  tag as its base when the planned version has no pre-release part; `CHANGELOG.md` and the release pull request's own
+  notes still list only the delta to the last beta, so check them.
 - ❌ Do not set `prerelease: true` in `release-please-config.json`: before `1.0.0` it marks every release as a
   pre-release, so nobody without the switch gets an update.
 
@@ -169,8 +182,8 @@ repository provides it.
 
 - **The ZIP asset.** `hacs.json` ships `name`, `homeassistant`, `zip_release`, `filename` (`initialize.sh`
   sets the domain in it) and `hide_default_branch`; it validates against `schemas/json/hacs_schema.json`.
-  Keep HACS release metadata while the project distributes through HACS. Remove it only as part of a
-  Marketplace-only migration approved by the project owner.
+  With a minimum of 2026.11 or later it carries no `hacs` key, and none is added, whatever a general checklist says:
+  only HACS before 2026.11 compares it.
   release-please creates the release as a **draft** (`draft` and `force-tag-creation` in `release-please-config.json`).
   The `release-asset` job in `release-please.yml` runs `script/build` — the tracked files of `custom_components/<domain>/`
   at the archive root, the build hooks, and a check that the manifest version equals the tag — attaches the ZIP under
@@ -192,7 +205,7 @@ repository provides it.
   carries the My links `marketplace_repository` and `config_flow_start` — keep their parameters in step with a
   repository rename. `tests/test_readme_markers.py` holds every exclude marker to its end.
 - **Raising `hacs.json` → `homeassistant`**: the minimum environment follows it; `script/ha-version-sync` fails while
-  the test pin in `requirements_test.txt` is on a different release train
+  the test pin in `requirements_test.txt` is older
   ([`blueprint-tooling`](../blueprint-tooling/SKILL.md#bumping-the-home-assistant-version)).
 
 ## Pre-release checklist

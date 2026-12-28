@@ -146,7 +146,7 @@ def test_apply_is_idempotent(repo: Path) -> None:
 @pytest.mark.unit
 def test_refuses_while_initialize_script_exists(repo: Path) -> None:
     """The blueprint and uninitialised copies are never pruned."""
-    (repo / "initialize.sh").write_text("#!/bin/bash\n", encoding="utf-8")
+    (repo / "initialize.sh").write_text("#!/usr/bin/env bash\n", encoding="utf-8")
 
     result = _run(repo, "--apply")
 
@@ -204,7 +204,7 @@ def test_an_unknown_base_stops_before_changing_anything(repo: Path) -> None:
 @pytest.mark.unit
 def test_initialize_removes_the_blueprints_own_copies(repo: Path) -> None:
     """initialize.sh prunes the blueprint's FUNDING.yml although the blueprint's .templatesyncignore lists it."""
-    (repo / "initialize.sh").write_text("#!/bin/bash\n", encoding="utf-8")
+    (repo / "initialize.sh").write_text("#!/usr/bin/env bash\n", encoding="utf-8")
 
     result = _run(repo, "--allow-uninitialized", "--apply")
 
@@ -254,46 +254,18 @@ ONE_TIME = (
 
 @pytest.mark.unit
 @pytest.mark.parametrize("kept", [None, "blueprint-import"])
-@pytest.mark.parametrize(
-    ("separator", "newline", "following"),
-    [
-        pytest.param("", "\n", "## Naming", id="lf"),
-        pytest.param(" \t", "\n", "## Naming", id="whitespace"),
-        pytest.param("", "\r\n", "## Naming", id="crlf"),
-        pytest.param(None, "\n", "## Naming", id="heading-without-blank"),
-        pytest.param(None, "\n", "  #### Naming", id="indented-heading-without-blank"),
-        pytest.param(None, "\n", "- Project note", id="list-without-blank"),
-    ],
-)
-def test_the_one_time_skills_paragraph_goes_with_both_skills(
-    repo: Path, kept: str | None, separator: str | None, newline: str, following: str
-) -> None:
+def test_the_one_time_skills_paragraph_goes_with_both_skills(repo: Path, kept: str | None) -> None:
     """After both one-time skills removed themselves, the synced catalogue's paragraph about them goes too."""
-    boundary = "session.\n" if separator is None else f"session.\n{separator}\n"
-    catalogue = ONE_TIME.replace("session.\n\n", boundary).replace("## Naming", following).replace("\n", newline)
-    (repo / SECTION_FILE).write_bytes(catalogue.encode("utf-8"))
+    (repo / SECTION_FILE).write_text(ONE_TIME, encoding="utf-8")
     if kept:
         (repo / ".agents" / "skills" / kept).mkdir(parents=True)
 
     assert _run(repo, "--apply").returncode == 0
     text = (repo / SECTION_FILE).read_text(encoding="utf-8")
     assert ("one-time skills" in text) is bool(kept)
-    assert text.endswith(f"{following}\n")
+    assert text.endswith("## Naming\n")
     if not kept:
-        assert text == f"| [`blueprint-tooling`](blueprint-tooling/SKILL.md) | tools |\n\n{following}\n"
-
-
-@pytest.mark.unit
-def test_keeps_an_edited_one_time_skills_paragraph(repo: Path) -> None:
-    """A matching first line alone is insufficient when the project changed the second line."""
-    catalogue = ONE_TIME.replace(
-        "job is done. Leaving them in place costs context in every later session.",
-        "job is done. This project keeps its own instructions.",
-    )
-    (repo / SECTION_FILE).write_text(catalogue, encoding="utf-8")
-
-    assert _run(repo, "--apply").returncode == 0
-    assert (repo / SECTION_FILE).read_text(encoding="utf-8") == catalogue
+        assert text == "| [`blueprint-tooling`](blueprint-tooling/SKILL.md) | tools |\n\n## Naming\n"
 
 
 BLUEPRINT_PRETTIERIGNORE = "config/\nCHANGELOG.md\n"

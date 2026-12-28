@@ -35,9 +35,9 @@ this project adds.
 
 ## UI text style
 
-The rules are in `haci.translations` (_UI text style_). Keep installation references consistent with the project's
-current distribution channels. If the owner approves Marketplace-only publishing, use
-`my.home-assistant.io/redirect/marketplace_repository/` for installation links.
+The rules are in `haci.translations` (_UI text style_). On top of them, with a minimum of 2026.11 or later in
+`hacs.json`, name and link only the Marketplace as the store: `my.home-assistant.io/redirect/marketplace_repository/`,
+never `hacs_repository`, and no placeholder that switches the store name by Home Assistant version.
 
 The UI text style also covers:
 

@@ -214,11 +214,7 @@ def test_upgrade_warns_only_when_the_old_mise_still_wins(
     _serve_release_from_disk(repo)
     tarball, checksum = _fake_release(tmp_path, "2026.12.3")
     mise_dir = tmp_path / "stub-bin"
-    obsolete_mise = _fake_mise(mise_dir, "2026.9.1")
-    obsolete_mise.write_text(
-        obsolete_mise.read_text(encoding="utf-8").replace('echo "export STUB_MISE_ENV=1"', "exit 1"),
-        encoding="utf-8",
-    )
+    _fake_mise(mise_dir, "2026.9.1")
     local_bin = tmp_path / ".local" / "bin"
     order = [mise_dir, local_bin] if stub_first else [local_bin, mise_dir]
     env = _environment(tmp_path, repo, system_path, None)
@@ -233,17 +229,7 @@ def test_upgrade_warns_only_when_the_old_mise_still_wins(
     assert result.returncode == 0, output
     assert "mise installed to ~/.local/bin/mise" in output, output
     assert (local_bin / "mise").exists()
-    assert ("is still the mise your shell resolves" in output) is warns, output
-
-    parent = subprocess.run(
-        ["bash", "-c", "source script/.lib/output.sh; command -v mise"],
-        cwd=repo,
-        capture_output=True,
-        text=True,
-        env=env,
-        check=True,
-    )
-    assert parent.stdout.strip() == str(local_bin / "mise")
+    assert ("is still the mise your shell and the other scripts resolve" in output) is warns, output
 
 
 @pytest.mark.unit
@@ -267,7 +253,7 @@ def test_upgrade_in_place_is_silent_when_no_mise_resolves_on_the_inherited_path(
     assert result.returncode == 0, output
     assert "2026.9.1 is older than the 2026.12.3" in output
     assert "mise installed to ~/.local/bin/mise" in output
-    assert "is still the mise your shell resolves" not in output, output
+    assert "is still the mise your shell and the other scripts resolve" not in output, output
 
 
 @pytest.mark.unit

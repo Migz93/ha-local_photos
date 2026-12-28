@@ -1,8 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
-    "Renovate optionally covers mise.toml, mise version pins and annotated workflow inputs. Inert without the Renovate GitHub App; Dependabot retains the existing package ecosystems.",
-    "Runtime manifests and the Home Assistant test baseline remain owner-managed. Coordinated Renovate runtime updates require an explicit migration of both requirements.txt and manifest.json away from the current Dependabot policy.",
+    "Renovate raises what Dependabot cannot read: mise.toml, the mise version pins and the integration's runtime requirements. Inert without the Renovate GitHub App.",
+    "manifest.json is bumped together with requirements.txt, so one package lands in one pull request; a workflow input is named by a `# renovate:` comment directly above it.",
     "script/template-sync-guard reads the managers and patterns here to know which pins a template sync must not lower."
   ],
   "extends": [
@@ -25,6 +25,25 @@
     "managerFilePatterns": ["/(^|/)mise\\.devcontainer\\.toml$/", "/(^|/)\\.config/mise/conf\\.d/[^/]+\\.toml$/"]
   },
   "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The blueprint's minimum Home Assistant version, which a new project starts with: hacs.json and where the READMEs and the user docs name it. Only the first release of a month, written as YEAR.MONTH; the rule further down turns it off in every other repository.",
+      "managerFilePatterns": [
+        "/^hacs\\.json$/",
+        "/^README(\\.template)?\\.md$/",
+        "/^docs/user/GETTING_STARTED\\.md$/"
+      ],
+      "matchStrings": [
+        "\"homeassistant\":\\s*\"(?<currentValue>\\d{4}\\.\\d+)\\.0\"",
+        "Home%20Assistant-(?<currentValue>\\d{4}\\.\\d+)%2B",
+        "Home Assistant (?<currentValue>\\d{4}\\.\\d+)\\+",
+        "\\| (?<currentValue>\\d{4}\\.\\d+)\\+ \\(Python",
+        "Home Assistant (?<currentValue>\\d{4}\\.\\d+)(?:\\.0)? or newer(?:,|\\n)"
+      ],
+      "depNameTemplate": "homeassistant",
+      "datasourceTemplate": "pypi",
+      "extractVersionTemplate": "^(?<version>\\d{4}\\.\\d+)\\.0$"
+    },
     {
       "customType": "regex",
       "managerFilePatterns": ["/(^|/)custom_components/[^/]+/manifest\\.json$/"],
@@ -51,7 +70,7 @@
     },
     {
       "customType": "regex",
-      "description": "The agent plugin marketplace, pinned to one tag in each agent's settings. script/setup/agent-plugins --check fails unless all four move together, so the rule below groups them.",
+      "description": "The agent plugin marketplace, pinned to one major tag in each agent's settings. script/setup/agent-plugins --check fails unless all four move together, so the rule below groups them.",
       "managerFilePatterns": [
         "/(^|/)\\.claude/settings\\.json$/",
         "/(^|/)\\.github/copilot/settings\\.json$/",
@@ -75,18 +94,18 @@
   ],
   "packageRules": [
     {
-      "description": "Dependabot retains these package ecosystems. Enabling Renovate updates requires an owner-approved migration and matching Dependabot exclusions; the rules below do not enable them.",
-      "matchManagers": ["github-actions", "npm", "devcontainer", "pip_requirements"],
+      "description": "Dependabot's share (.github/dependabot.yml). To let Renovate raise these instead, delete that file together with this rule and the next one; the tooling rules below already group them.",
+      "matchManagers": ["github-actions", "npm", "devcontainer"],
       "enabled": false
     },
     {
-      "matchFileNames": ["custom_components/*/manifest.json"],
-      "enabled": false,
-      "description": "Keep runtime manifests owner-managed with requirements.txt; do not enable a manifest-only updater while pip requirements remain with Dependabot."
+      "matchFileNames": ["requirements_dev.txt"],
+      "enabled": false
     },
     {
-      "description": "Runtime: what Home Assistant installs for users. One pull request per package; a routine bump stays `chore`, only a security fix is worth a release of its own.",
+      "description": "Runtime: what Home Assistant installs for users. One pull request per package, committed as `build` so it reaches the changelog; a security fix stays `fix`.",
       "matchFileNames": ["requirements.txt", "custom_components/*/manifest.json"],
+      "semanticCommitType": "build",
       "addLabels": ["runtime"]
     },
     {
@@ -117,10 +136,10 @@
       "minimumReleaseAge": "7 days"
     },
     {
-      "description": "Dependabot retains these actions. Coordinated Renovate updates require an owner decision and matching Dependabot exclusions before this rule is enabled.",
+      "description": "These actions take a tool version beside their pin, so Renovate raises both together; dependabot.yml ignores them.",
       "matchManagers": ["github-actions"],
       "matchDepNames": ["trufflesecurity/trufflehog", "jdx/mise-action"],
-      "enabled": false
+      "enabled": true
     },
     {
       "description": "Home Assistant decides the Python version. Raise it by hand together with the Home Assistant version.",
@@ -142,23 +161,7 @@
       "matchDepNames": ["node"]
     },
     {
-      "description": "Raise this pin manually with the supported Home Assistant minimum and test baseline. Dependabot also excludes it; optional Renovate must preserve the same policy.",
-      "matchPackageNames": ["pytest-homeassistant"],
-      "groupName": "Home Assistant test environment",
-      "addLabels": ["home-assistant"],
-      "enabled": false
-    },
-    {
-      "description": "Scanner updates can arrive outside the weekly schedule after the release age. Checks must pass and the owner merges them manually; automatic merging stays disabled.",
-      "matchDepNames": ["betterleaks", "trufflesecurity/trufflehog"],
-      "groupName": "security scanners",
-      "addLabels": ["security"],
-      "schedule": ["at any time"],
-      "automerge": false,
-      "automergeStrategy": "squash"
-    },
-    {
-      "description": "The agent plugins: one pull request that raises the tag in all four settings files. Development tooling, so it stays out of the changelog.",
+      "description": "The agent plugins: one pull request that raises the major tag in all four settings files. Development tooling, so it stays out of the changelog.",
       "matchFileNames": [".claude/settings.json", ".github/copilot/settings.json", ".codex/config.toml", "opencode.json"],
       "matchDatasources": ["github-tags"],
       "groupName": "agent plugins",
@@ -166,6 +169,40 @@
       "prBodyNotes": [
         "Run `script/haci-vendor` on this branch and commit the result: the `haci.*` rules files in `.agents/instructions/` still carry the old tag, and `script/skills-check` fails until they follow."
       ]
+    },
+    {
+      "description": "The pin is a major tag that moves with every release of its major version, which the session-start hook and the haci Rules Update workflow follow. Only the bare major tags are versions here, so a pull request comes for the next one, v2, and never rewrites the pin to an exact release.",
+      "matchFileNames": [".claude/settings.json", ".github/copilot/settings.json", ".codex/config.toml", "opencode.json"],
+      "matchDatasources": ["github-tags"],
+      "versioning": "regex:^v(?<major>\\d+)$"
+    },
+    {
+      "description": "Each release tracks one Home Assistant version; a pre-release dependency is closed by the HA stability check workflow. In the blueprint the minimum moves in the same pull request, so a new project starts on the newest release.",
+      "matchPackageNames": ["pytest-homeassistant", "homeassistant"],
+      "groupName": "Home Assistant test environment",
+      "addLabels": ["home-assistant"]
+    },
+    {
+      "description": "The minimum waits until the test environment of the same release can follow it, so the group never raises it alone.",
+      "matchManagers": ["custom.regex"],
+      "matchDepNames": ["homeassistant"],
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "A project decides its own minimum Home Assistant version; script/ha-version-sync only keeps the test pin from falling below it.",
+      "matchRepositories": ["!jpawlowski/ha-integration-blueprint"],
+      "matchManagers": ["custom.regex"],
+      "matchDepNames": ["homeassistant"],
+      "enabled": false
+    },
+    {
+      "description": "The secret scanners carry their detection rules in the binary, so a release is mostly new rules: outside the weekly schedule, still after the release age, and merged once the pull request's checks are green. A release that finds something keeps them red and the pull request open.",
+      "matchDepNames": ["betterleaks", "trufflesecurity/trufflehog"],
+      "groupName": "security scanners",
+      "addLabels": ["security"],
+      "schedule": ["at any time"],
+      "automerge": true,
+      "automergeStrategy": "squash"
     }
   ]
 }

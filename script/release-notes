@@ -13,7 +13,7 @@
 #
 # Examples:
 #   ./script/release-notes               # Print enhanced notes to stdout
-#   ./script/release-notes --apply       # Generate with tool-free Claude and update the release PR
+#   ./script/release-notes --apply       # Rewrite the notes in the open release-please PR
 #   ./script/release-notes --interactive # Open an agent session with the context
 #
 # From inside an agent session, for a fresh subagent:
@@ -88,14 +88,7 @@ case "$MODE" in
 --interactive)
     agent_resolve --any || die "No agent CLI to use — see above, or set AGENT_CLI"
     ;;
---apply)
-    # This publishes the model's answer directly. Use the CLI whose prompt mode disables tools and customizations.
-    if [[ ${AGENT_CLI:-auto} != auto && ${AGENT_CLI:-} != claude ]]; then
-        die "--apply requires Claude Code in tool-free mode. Preview with your selected agent and use --apply-file after reviewing the notes."
-    fi
-    AGENT_CLI=claude agent_resolve || die "Sign in to Claude Code for --apply, or review a preview and use --apply-file"
-    ;;
-stdout)
+--apply | stdout)
     agent_resolve || die "No agent CLI to use — see above, or set AGENT_CLI"
     ;;
 *)
@@ -229,7 +222,18 @@ gather_git_context() {
     log_info "Integration title: $INTEGRATION_TITLE"
 
     # Find last tag (fallback to initial commit if none exists)
-    LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || true)
+    # A final release covers everything since the last final one, betas included;
+    # release-please itself only reaches back to the last beta.
+    PLANNED_VERSION=""
+    if [[ -n "$PR_BODY" ]]; then
+        PLANNED_VERSION=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import release_notes_body as b; print(b.version_of(sys.stdin.read()) or "")' \
+            "$SCRIPT_DIR/.lib" <<<"$PR_BODY" 2>/dev/null || true)
+    fi
+    if [[ -n "$PLANNED_VERSION" && "$PLANNED_VERSION" != *-* ]]; then
+        LAST_TAG=$(git describe --tags --abbrev=0 --exclude '*-*' 2>/dev/null || true)
+    else
+        LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || true)
+    fi
     if [[ -n "$LAST_TAG" ]]; then
         RANGE="$LAST_TAG..HEAD"
         log_info "Changes since tag: $LAST_TAG"
@@ -297,14 +301,14 @@ gather_skipped_commits() {
 
 log_header "Gathering release context"
 # --apply-file needs only the PR; --prompt never reads it.
-if [[ "$MODE" != --apply-file ]]; then
-    gather_git_context
-    gather_skipped_commits
-fi
 PR_BODY=""
 PR_NUMBER=""
 if [[ "$MODE" != --prompt ]]; then
     find_release_pr
+fi
+if [[ "$MODE" != --apply-file ]]; then
+    gather_git_context
+    gather_skipped_commits
 fi
 log_success "Context gathered"
 

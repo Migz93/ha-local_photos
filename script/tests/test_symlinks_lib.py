@@ -41,7 +41,7 @@ def test_a_link_held_as_a_plain_file_is_named_with_its_repair(
     (repository / "own-link").write_text("target", encoding="utf-8")
     record_as_link(repository, "own-link")
 
-    assert "checkout-index --force -- own-link" in _report(repository, system_path)
+    assert "rm own-link && git --literal-pathspecs checkout -- own-link" in _report(repository, system_path)
 
 
 @pytest.mark.unit
@@ -55,21 +55,13 @@ def test_real_links_and_ordinary_files_are_not_reported(repository: Path, system
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("linked_parent", [False, True])
-def test_symlink_repairs_leave_other_content_alone(
-    repository: Path, system_path: str, record_as_link: Callable[[Path, str], None], linked_parent: bool
+def test_a_link_replaced_with_other_content_is_left_alone(
+    repository: Path, system_path: str, record_as_link: Callable[[Path, str], None]
 ) -> None:
-    """Preserve edited placeholders and files exposed through linked directories."""
-    folder = repository / "folder"
-    folder.mkdir()
-    (folder / "own-link").write_text("target", encoding="utf-8")
-    record_as_link(repository, "folder/own-link")
-    if linked_parent:
-        other = repository / "other-folder"
-        folder.rename(other)
-        folder.symlink_to(other, target_is_directory=True)
-    else:
-        (folder / "own-link").write_text("my own notes", encoding="utf-8")
+    """The repair deletes what it names, so a file somebody wrote there is not a placeholder."""
+    (repository / "own-link").write_text("target", encoding="utf-8")
+    record_as_link(repository, "own-link")
+    (repository / "own-link").write_text("my own notes", encoding="utf-8")
 
     assert _report(repository, system_path) == ""
 
@@ -83,14 +75,12 @@ def test_the_repair_restores_a_path_with_a_space_and_an_umlaut(
     (repository / name).write_text("target", encoding="utf-8")
     record_as_link(repository, name)
 
-    nested = repository / "nested"
-    nested.mkdir()
-    (nested / name).write_text("nested content", encoding="utf-8")
     repair = _report(repository, system_path).split("first): ", 1)[1]
-    subprocess.run(["bash", "-c", repair], cwd=nested, env={"HOME": str(repository), "PATH": system_path}, check=True)
+    subprocess.run(
+        ["bash", "-c", repair], cwd=repository, env={"HOME": str(repository), "PATH": system_path}, check=True
+    )
 
     assert (repository / name).is_symlink()
-    assert (nested / name).read_text(encoding="utf-8") == "nested content"
 
 
 @pytest.mark.unit

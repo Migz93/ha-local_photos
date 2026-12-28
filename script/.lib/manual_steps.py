@@ -5,21 +5,19 @@ Reads the list of the blueprint-update skill, runs the check of every step not l
 .agents/blueprint-update.json, and reports those whose check fails. The checks are shell commands taken from that
 Markdown file, so this executes whatever the file says.
 
-With --ci the checks use a temporary home and omit runner credentials and command files. A check that needs
+With --ci the checks run without the runner's tokens and command files in their environment, and a check that needs
 GitHub or this repository's development tools is reported as unchecked instead of run: without a token or an installed
 toolchain its result would say nothing about the repository.
 
 Invoked by script/manual-steps; not intended to be run directly.
 """
 
-from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 
 STEPS_FILE = Path(".agents/skills/blueprint-update/references/manual-steps.md")
 STATE_FILE = Path(".agents/blueprint-update.json")
@@ -32,6 +30,7 @@ NEEDS_MORE_THAN_A_CHECKOUT = re.compile(
     r"(?<![\w./-])gh\s|script/(?:architecture-check|check|decisions|hassfest|lint|markdown|python|skills-check|spell"
     r"|test|type-check|yaml)"
 )
+RUNNER_VARIABLES = re.compile(r"^(?:ACTIONS_|GH_|GITHUB_|RUNNER_)")
 
 
 def steps(text: str) -> list[tuple[str, str]]:
@@ -70,8 +69,7 @@ def passes(check: str, env: dict[str, str]) -> bool | None:
         )
     except subprocess.TimeoutExpired:
         return None
-    # A check can report unavailable inputs explicitly with status 125.
-    return None if result.returncode in (125, 126, 127) else result.returncode == 0
+    return None if result.returncode in (126, 127) else result.returncode == 0
 
 
 def main(argv: list[str]) -> int:
@@ -84,23 +82,20 @@ def main(argv: list[str]) -> int:
         print("This is the blueprint or a copy not yet initialised; it has no manual steps.", file=sys.stderr)
         return 2
     ci = "--ci" in argv
+    env = {name: value for name, value in os.environ.items() if not (ci and RUNNER_VARIABLES.match(name))}
     declined = skipped()
     opened: list[str] = []
     unchecked: list[str] = []
     # A repository that switched the blueprint-update skill off has no list.
     listed = STEPS_FILE.read_text(encoding="utf-8") if STEPS_FILE.is_file() else ""
-    with TemporaryDirectory(prefix="blueprint-manual-steps-") if ci else nullcontext() as home:
-        env = os.environ.copy()
-        if home is not None:
-            env = {"PATH": os.environ.get("PATH", os.defpath), "LC_ALL": "C", "HOME": home}
-        for step, check in steps(listed):
-            if step in declined:
-                continue
-            result = None if ci and NEEDS_MORE_THAN_A_CHECKOUT.search(check) else passes(check, env)
-            if result is None:
-                unchecked.append(step)
-            elif not result:
-                opened.append(step)
+    for step, check in steps(listed):
+        if step in declined:
+            continue
+        result = None if ci and NEEDS_MORE_THAN_A_CHECKOUT.search(check) else passes(check, env)
+        if result is None:
+            unchecked.append(step)
+        elif not result:
+            opened.append(step)
 
     if "--ids" in argv:
         print(f"open={' '.join(opened)}")

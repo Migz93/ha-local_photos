@@ -19,7 +19,8 @@ Without ``--check``, this installs for the agent CLIs found on ``PATH``:
 
 A failed install is reported and skipped, and fails the caller only with ``--strict``, which exits 3 unless Claude Code
 got every plugin. ``--moved`` installs nothing: it exits 0, and says so, when ``.claude/settings.local.json`` holds a
-marketplace at another ref than the pin.
+marketplace at another ref than the pin, or when the pin is a major tag such as ``v1`` that has moved on since this
+checkout installed it.
 
 Invoked by script/setup/agent-plugins; not intended to be run directly.
 """
@@ -166,8 +167,8 @@ def mismatches(
 def remote_tags(repo: str, *, cached: bool = False) -> dict[str, str]:
     """Map each tag of a GitHub repository to the commit it points at; empty when the repository cannot be reached.
 
-    Read-only status checks can reuse the lookup, including offline results, for ten minutes.
-    Commands that update vendored rules use a fresh lookup.
+    ``cached`` is for the session-start hook's checks: they share one answer, offline included, for ten minutes under
+    .local/, so a session start asks GitHub, and waits for it, once. A run that acts on the answer asks afresh.
     """
     cache = TAGS_CACHE / f"{repo.replace('/', '__')}.json"
     if cached:
@@ -225,16 +226,40 @@ def resolve_release(ref: str, tags: dict[str, str]) -> str | None:
     return max(releases, key=_version) if commit and releases else None
 
 
-def claude_commands(pin: Pin, local: dict, installed: set[str]) -> list[list[str]]:
+def _installed_commit(marketplace: str) -> str | None:
+    """The commit of the marketplace checkout Claude Code installed, or None where there is none."""
+    config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    location = _json(config / "plugins" / "known_marketplaces.json").get(marketplace, {}).get("installLocation")
+    if not location:
+        return None
+    try:
+        result = subprocess.run(
+            ["git", "-C", location, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=30, check=False
+        )
+    except _LIST_FAILURES:
+        return None
+    commit = result.stdout.strip() if result.returncode == 0 else ""
+    return commit or None
+
+
+def major_tag_moved(pin: Pin, *, cached: bool = False) -> bool:
+    """Whether a pin on a major tag points at another commit than the marketplace Claude Code installed from it."""
+    if not MAJOR_TAG.fullmatch(pin.ref):
+        return False
+    installed = _installed_commit(pin.marketplace)
+    remote = remote_tags(pin.repo, cached=cached).get(pin.ref)
+    return bool(installed and remote and installed != remote)
+
+
+def claude_commands(pin: Pin, local: dict, installed: set[str], *, refresh: bool = False) -> list[list[str]]:
     """The Claude Code CLI calls that bring this checkout to the pin, respecting a plugin turned off locally.
 
-    On an explicit install with a major tag, refresh the marketplace before updating its plugins.
+    ``refresh`` is for a major tag that moved on: the ref is unchanged, so the marketplace is pulled before the update.
     """
     known = local.get("extraKnownMarketplaces", {}).get(pin.marketplace, {}).get("source", {})
-    if known and known.get("source") != "github":
-        return []
+    moved = refresh or (bool(known) and known.get("ref") != pin.ref)
     commands = [["claude", "plugin", "marketplace", "add", f"{pin.repo}@{pin.ref}", "--scope", "local"]]
-    if MAJOR_TAG.fullmatch(pin.ref):
+    if refresh:
         commands.append(["claude", "plugin", "marketplace", "update", pin.marketplace])
     for plugin in pin.plugins:
         plugin_id = f"{plugin}@{pin.marketplace}"
@@ -242,8 +267,7 @@ def claude_commands(pin: Pin, local: dict, installed: set[str]) -> list[list[str
             continue
         if plugin_id not in installed:
             commands.append(["claude", "plugin", "install", plugin_id, "--scope", "local"])
-        else:
-            # A prior install can update the marketplace while a plugin update fails.
+        elif moved:
             commands.append(["claude", "plugin", "update", plugin_id, "--scope", "local"])
     return commands
 
@@ -285,31 +309,17 @@ def install(pins: list[Pin]) -> bool:
     claude_ok = False
     if shutil.which("claude"):
         installed = _claude_installed()
-        local = _json(CLAUDE_LOCAL)
-        installed_pins = []
-        failed = 0
-        for pin in pins:
-            known = local.get("extraKnownMarketplaces", {}).get(pin.marketplace, {}).get("source", {})
-            if known and known.get("source") != "github":
-                print(f"· Claude Code: keeping the local source for {pin.marketplace}")
-                for plugin in pin.plugins:
-                    plugin_id = f"{plugin}@{pin.marketplace}"
-                    if local.get("enabledPlugins", {}).get(plugin_id) is not False and plugin_id not in installed:
-                        print(f"⚠ Claude Code: install {plugin_id} from its local source")
-                        failed += 1
-                continue
-            commands = claude_commands(pin, local, installed)
-            command_failures = sum(_run(command) is not None for command in commands)
-            if command_failures:
-                failed += command_failures
-            else:
-                installed_pins.append(f"{pin.marketplace}@{pin.ref}")
+        failed = [
+            command
+            for pin in pins
+            for command in claude_commands(pin, _json(CLAUDE_LOCAL), installed, refresh=major_tag_moved(pin))
+            if _run(command) is not None
+        ]
         if failed:
-            print(f"⚠ Claude Code: {failed} step(s) incomplete, see above")
+            print(f"⚠ Claude Code: {len(failed)} step(s) failed, see above; rerun script/setup/agent-plugins")
         else:
             claude_ok = True
-            if installed_pins:
-                print("✓ Claude Code: " + ", ".join(installed_pins))
+            print("✓ Claude Code: " + ", ".join(f"{p.marketplace}@{p.ref}" for p in pins))
     else:
         print("· Claude Code: claude not on PATH, skipped")
     if shutil.which("codex") and CODEX_CONFIG.is_file():
@@ -334,9 +344,16 @@ def install(pins: list[Pin]) -> bool:
 
 
 def moved_marketplaces(pins: list[Pin], local: dict) -> list[str]:
-    """Identify GitHub marketplaces whose configured local ref differs from the project pin.
+    """The marketplaces this checkout installed at another release than the pin.
 
-    Local directory overrides take precedence. Plugin installation and repairs use script/setup/agent-plugins.
+    That is another ref in the local Claude Code settings, or a major tag that moved on since Claude Code installed the
+    marketplace, whether this checkout or Claude Code itself added it from the project settings. The local file takes
+    precedence over the project settings, so after a pin bump Claude Code keeps loading the old release until
+    script/setup/agent-plugins runs again; a major tag keeps its name when it moves, so only the commit tells.
+
+    A marketplace pointed at a local checkout, or at any source other than a GitHub ref, is the developer's own choice
+    and never counts as moved. claude_commands asks a different question: an install the developer started replaces
+    any local source with the pin, so there every other source counts as moved.
     """
     known = local.get("extraKnownMarketplaces", {})
     moved = []
@@ -344,7 +361,7 @@ def moved_marketplaces(pins: list[Pin], local: dict) -> list[str]:
         source = known.get(pin.marketplace, {}).get("source", {})
         if source and source.get("source") != "github":
             continue
-        if source.get("ref") and source["ref"] != pin.ref:
+        if (source.get("ref") and source["ref"] != pin.ref) or major_tag_moved(pin, cached=True):
             moved.append(pin.marketplace)
     return moved
 
@@ -353,10 +370,9 @@ def main(argv: list[str]) -> int:
     """Check, then install unless ``--check`` was given; ``--moved`` only reports a local pin that fell behind."""
     pins = pins_from_settings(_json(CLAUDE_SETTINGS))
     if "--moved" in argv:
-        local = _json(CLAUDE_LOCAL)
-        moved = moved_marketplaces(pins, local)
+        moved = moved_marketplaces(pins, _json(CLAUDE_LOCAL))
         for name in moved:
-            print(f"{CLAUDE_LOCAL} holds {name} at another ref than {CLAUDE_SETTINGS} pins")
+            print(f"{CLAUDE_LOCAL} holds {name} at another release than {CLAUDE_SETTINGS} pins")
         return 0 if moved else 1
     codex = codex_pins(tomllib.loads(CODEX_CONFIG.read_text(encoding="utf-8"))) if CODEX_CONFIG.is_file() else []
     copilot = pins_from_settings(_json(COPILOT_SETTINGS))

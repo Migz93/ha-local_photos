@@ -137,13 +137,14 @@ elif [[ -n $required_mise ]] && version_below "$installed_mise" "$required_mise"
     fi
     log_info "mise $installed_mise is older than the $required_mise mise.toml requires"
     install_mise_binary
-    # The caller's interactive shell retains its original PATH. Project scripts can fall back to the installed mise.
+    # What the callers get is decided by the PATH they inherit, not by the one extended above. Nothing resolving
+    # there is the good case: use_mise_env then takes its ~/.local/bin/mise fallback.
     resolved_mise="$(
         PATH="$inherited_path"
         command -v mise || true
     )"
     if [[ -n $resolved_mise && $resolved_mise != "$HOME/.local/bin/mise" ]]; then
-        log_warning "$resolved_mise is still the mise your shell resolves — upgrade it there to use the new version interactively"
+        log_warning "$resolved_mise is still the mise your shell and the other scripts resolve — upgrade or remove it there, or they keep using $installed_mise"
     fi
 fi
 

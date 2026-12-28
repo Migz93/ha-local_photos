@@ -22,15 +22,15 @@ from .client import EXIT_ERROR, EXIT_OK, HaClient, HaError, default_url, read_to
 DESCRIPTION = "Talk to the development Home Assistant instance."
 EPILOG = (
     "Listings are scoped to this integration; pass --all to widen them.\n"
-    "Set HA_URL or --url whenever you supply HA_TOKEN."
+    "Set HA_URL and HA_TOKEN to target an instance other than the local one."
 )
 
 
 def _adder(subparsers):
     """Return a function that registers one command on a group of subcommands."""
 
-    def add(name: str, handler, help_text: str, *, allow_abbrev: bool = True) -> argparse.ArgumentParser:
-        child = subparsers.add_parser(name, help=help_text, description=help_text, allow_abbrev=allow_abbrev)
+    def add(name: str, handler, help_text: str) -> argparse.ArgumentParser:
+        child = subparsers.add_parser(name, help=help_text, description=help_text)
         child.set_defaults(func=handler)
         return child
 
@@ -77,9 +77,7 @@ def build_parser(domain: str) -> argparse.ArgumentParser:
 
     real_instance_help = "delete although the target is not this checkout's development instance"
 
-    delete = add(
-        "delete", entries.cmd_delete, "Delete a config entry with its devices and entities", allow_abbrev=False
-    )
+    delete = add("delete", entries.cmd_delete, "Delete a config entry with its devices and entities")
     delete.add_argument("entry_id", nargs="?", help="defaults to this integration's only entry")
     delete.add_argument("--real-instance", action="store_true", help=real_instance_help)
 
@@ -97,7 +95,7 @@ def build_parser(domain: str) -> argparse.ArgumentParser:
     subentry_list = add_subentries("list", entries.cmd_subentries_list, "List the subentries of a config entry")
     subentry_list.add_argument("entry_id", nargs="?", help="defaults to this integration's only entry")
 
-    subentry_delete = add_subentries("delete", entries.cmd_subentries_delete, "Delete one subentry", allow_abbrev=False)
+    subentry_delete = add_subentries("delete", entries.cmd_subentries_delete, "Delete one subentry")
     subentry_delete.add_argument("subentry_id")
     subentry_delete.add_argument("--entry", help="config entry id, defaults to this integration's only entry")
     subentry_delete.add_argument("--real-instance", action="store_true", help=real_instance_help)
@@ -182,12 +180,8 @@ def build_parser(domain: str) -> argparse.ArgumentParser:
 
 async def dispatch(args: argparse.Namespace) -> int:
     """Open a client and run the selected command."""
-    if args.url is None:
-        raise HaError("HA_TOKEN requires an explicit Home Assistant URL — set HA_URL or use --url")
-    if not args.url.strip():
-        raise HaError("Home Assistant URL is empty — set HA_URL or use --url")
-    token, seeded = read_token(args.url)
-    async with HaClient(args.url, token, args.timeout, seeded_token=seeded) as client:
+    token = "" if args.func is commands.cmd_token else read_token(args.url)
+    async with HaClient(args.url, token, args.timeout) as client:
         return await args.func(client, args)
 
 
@@ -203,8 +197,6 @@ def main(argv: list[str] | None = None) -> int:
         os.execvp("script/setup/seed-auth", ["script/setup/seed-auth", flag])
 
     try:
-        if args.func is commands.cmd_token:
-            return commands.cmd_token()
         return asyncio.run(dispatch(args))
     except HaError as err:
         print(f"error: {err}", file=sys.stderr)
