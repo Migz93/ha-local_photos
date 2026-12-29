@@ -5,7 +5,7 @@ minVersion = "2.0.0"
 filter = '''
 finding["rule_id"] == "generic-password" && matchesAny(attributes["path"], ["(^|/)translations/[^/]+\\.json$", "^tests/", "\\.md$"])
 || (finding["rule_id"] == "generic-credential-uri"
-    && attributes["git.sha"] in ["1c98a42b3537c1667cc03c886d1124fa8d1c860c", "a132661a10cd0e77bba6d4753f1b5b6efb5ada82"]
+    && attributes["git.sha"] in ["1c98a42b3537c1667cc03c886d1124fa8d1c860c", "a132661a10cd0e77bba6d4753f1b5b6efb5ada82", "ab8e7348b5408127d35d4544520cdaa7e9f784c6"]
     && attributes["path"] == "script/tests/test_ha_cli_token.py"
     && containsAny(finding.line, ["sample-user:"])
     && containsAny(finding.line, ["@192.0.2.1:8123/hidden?token="]))
