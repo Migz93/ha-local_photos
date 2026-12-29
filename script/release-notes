@@ -229,13 +229,35 @@ gather_git_context() {
     log_info "Integration title: $INTEGRATION_TITLE"
 
     # Find last tag (fallback to initial commit if none exists)
-    LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || true)
+    # A final release covers everything since the last final one, betas included;
+    # release-please itself only reaches back to the last beta.
+    PLANNED_VERSION=""
+    if [[ -n "$PR_BODY" ]]; then
+        PLANNED_VERSION=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import release_notes_body as b; print(b.version_of(sys.stdin.read()) or "")' \
+            "$SCRIPT_DIR/.lib" <<<"$PR_BODY" 2>/dev/null || true)
+    fi
+    if [[ -n "$PLANNED_VERSION" && "$PLANNED_VERSION" != *-* ]]; then
+        local tag
+        local -a stable_tags=()
+        while IFS= read -r tag; do
+            if [[ "$tag" =~ ^[vV]?[0-9]+[.][0-9]+[.][0-9]+$ ]]; then
+                stable_tags+=(--match "$tag")
+            fi
+        done < <(git tag --merged HEAD)
+        LAST_TAG=""
+        if ((${#stable_tags[@]})); then
+            LAST_TAG=$(git describe --tags --abbrev=0 "${stable_tags[@]}" HEAD)
+        fi
+    else
+        LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || true)
+    fi
     if [[ -n "$LAST_TAG" ]]; then
         RANGE="$LAST_TAG..HEAD"
+        DIFF_RANGE="$RANGE"
         log_info "Changes since tag: $LAST_TAG"
     else
-        FIRST_COMMIT=$(git rev-list --max-parents=0 HEAD)
-        RANGE="$FIRST_COMMIT..HEAD"
+        RANGE="HEAD"
+        DIFF_RANGE="$(git hash-object -t tree --stdin </dev/null)..HEAD"
         log_info "No previous tag found — using all commits"
     fi
 
@@ -246,7 +268,7 @@ gather_git_context() {
     log_info "Commits in range: $COMMIT_COUNT"
 
     # Final net file changes (source of truth when commits revert each other)
-    FINAL_FILE_CHANGES=$(git diff --name-status "$RANGE" 2>/dev/null || echo "(none)")
+    FINAL_FILE_CHANGES=$(git diff --name-status "$DIFF_RANGE" 2>/dev/null || echo "(none)")
 
     # Revert commits (chronology hints for the AI)
     REVERT_COMMITS=$(git log --reverse --pretty=format:"%h | %s" "$RANGE" 2>/dev/null |
@@ -254,7 +276,7 @@ gather_git_context() {
 
     # User-facing code diff (token-limited)
     log_step "Building code diff for user-facing paths..."
-    USER_DIFF=$(build_user_facing_diff "$RANGE")
+    USER_DIFF=$(build_user_facing_diff "$DIFF_RANGE")
     if [[ -z "$USER_DIFF" ]]; then
         USER_DIFF="(no user-facing code changes)"
     fi
@@ -297,14 +319,14 @@ gather_skipped_commits() {
 
 log_header "Gathering release context"
 # --apply-file needs only the PR; --prompt never reads it.
-if [[ "$MODE" != --apply-file ]]; then
-    gather_git_context
-    gather_skipped_commits
-fi
 PR_BODY=""
 PR_NUMBER=""
 if [[ "$MODE" != --prompt ]]; then
     find_release_pr
+fi
+if [[ "$MODE" != --apply-file ]]; then
+    gather_git_context
+    gather_skipped_commits
 fi
 log_success "Context gathered"
 
