@@ -4,6 +4,7 @@ from collections.abc import Iterator
 import fcntl
 import importlib
 import json
+import os
 from pathlib import Path
 import socket
 import subprocess
@@ -16,7 +17,7 @@ LIB = Path(__file__).parents[1] / ".lib"
 
 
 @pytest.fixture
-def dev_ports(monkeypatch: pytest.MonkeyPatch, socket_enabled: None) -> ModuleType:
+def dev_ports(monkeypatch: pytest.MonkeyPatch, socket_enabled: None, tmp_path: Path) -> ModuleType:
     """The module with free test ports as its defaults: a real instance may hold 8123 while the tests run."""
     monkeypatch.syspath_prepend(str(LIB))
     for variable in ("HA_PORT", "HA_DEBUGPY_PORT"):
@@ -26,6 +27,7 @@ def dev_ports(monkeypatch: pytest.MonkeyPatch, socket_enabled: None) -> ModuleTy
         probe.bind(("127.0.0.1", 0))
         base = probe.getsockname()[1]
     monkeypatch.setattr(module, "HTTP_PORT", base)
+    monkeypatch.setattr(module, "REGISTRY_DIR", tmp_path / "reservations")
     return module
 
 
@@ -105,6 +107,41 @@ def test_a_taken_default_port_moves_on_and_returns_once_free(
 
 
 @pytest.mark.unit
+def test_a_live_reservation_blocks_other_launchers_before_bind(
+    dev_ports: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both port selectors respect cooperating launchers even before their listeners bind."""
+    config = _config(tmp_path, dev_ports.HTTP_PORT)
+    other_config = tmp_path / "other"
+    other_config.mkdir()
+    _config(other_config, dev_ports.HTTP_PORT)
+    with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"]) as launcher:
+        try:
+            assert dev_ports.http_port(config, fixed=False, owner=launcher.pid) == dev_ports.HTTP_PORT
+            debugpy = dev_ports.first_free(dev_ports.HTTP_PORT + 1)
+            monkeypatch.setenv("HA_DEBUGPY_PORT", str(debugpy))
+            assert dev_ports.debugpy_port(owner=launcher.pid, exclude=dev_ports.HTTP_PORT) == debugpy
+            monkeypatch.delenv("HA_DEBUGPY_PORT")
+            assert dev_ports.is_free(dev_ports.HTTP_PORT)
+            with pytest.raises(dev_ports.PortError, match="owns this configuration"):
+                dev_ports.http_port(config, fixed=False, owner=os.getpid())
+            assert _data(config)["stable"]["server_port"] == dev_ports.HTTP_PORT
+            with pytest.raises(dev_ports.PortError, match="reserved"):
+                dev_ports.http_port(other_config, fixed=True, owner=os.getpid())
+            monkeypatch.setenv("HA_PORT", str(dev_ports.HTTP_PORT))
+            with pytest.raises(dev_ports.PortError, match="reserved"):
+                dev_ports.http_port(other_config, fixed=False, owner=os.getpid())
+            monkeypatch.delenv("HA_PORT")
+            port = dev_ports.http_port(other_config, fixed=False, owner=os.getpid())
+            assert port > dev_ports.HTTP_PORT and port != debugpy
+        finally:
+            launcher.terminate()
+            launcher.wait(timeout=5)
+
+    assert dev_ports.http_port(config, fixed=False, owner=os.getpid()) == dev_ports.HTTP_PORT
+
+
+@pytest.mark.unit
 def test_a_requested_port_that_is_taken_ends_the_start(
     dev_ports: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, taken: socket.socket
 ) -> None:
@@ -130,19 +167,45 @@ def test_a_fixed_default_port_that_is_taken_ends_the_start(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("marker_fault", [None, "malformed", "unreadable"])
 def test_a_port_set_in_the_network_settings_is_never_replaced(
-    dev_ports: ModuleType, tmp_path: Path, taken: socket.socket
+    dev_ports: ModuleType,
+    tmp_path: Path,
+    taken: socket.socket,
+    monkeypatch: pytest.MonkeyPatch,
+    marker_fault: str | None,
 ) -> None:
-    """It ends the start when taken instead of moving to another port."""
+    """A taken port or unreadable preference marker must leave the existing storage alone."""
     config = _config(tmp_path, taken.getsockname()[1])
+    store = config / ".storage" / "http"
+    existing_store = store.read_bytes()
+    marker = store.with_name(dev_ports.MARKER)
+    if marker_fault is not None:
+        marker.write_text("{" if marker_fault == "malformed" else "{}", encoding="utf-8")
+        existing_marker = marker.read_bytes()
+        monkeypatch.setenv("HA_PORT", str(dev_ports.HTTP_PORT))
+        if marker_fault == "unreadable":
+            read_text = Path.read_text
 
-    with pytest.raises(dev_ports.PortError, match="Network"):
-        dev_ports.http_port(config, fixed=False)
+            def fail_marker(path: Path, *args, **kwargs) -> str:
+                if path == marker:
+                    raise PermissionError("marker unavailable")
+                return read_text(path, *args, **kwargs)
+
+            monkeypatch.setattr(Path, "read_text", fail_marker)
+        with pytest.raises(dev_ports.PortError, match="marker"):
+            dev_ports.http_port(config, fixed=False)
+        assert marker.read_bytes() == existing_marker
+    else:
+        with pytest.raises(dev_ports.PortError, match="Network"):
+            dev_ports.http_port(config, fixed=False)
+    assert store.read_bytes() == existing_store
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("failed_write", [None, "dev_http_port", "http"])
 def test_the_port_from_the_network_settings_comes_back_after_ha_port(
-    dev_ports: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    dev_ports: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failed_write: str | None
 ) -> None:
     """HA_PORT holds for its run only, although it has to be written into the store."""
     own = dev_ports.first_free(dev_ports.HTTP_PORT + 1)
@@ -152,6 +215,22 @@ def test_the_port_from_the_network_settings_comes_back_after_ha_port(
     assert dev_ports.http_port(config, fixed=False) == other
     assert _data(config)["stable"]["server_port"] == other
 
+    if failed_write is not None:
+        another = dev_ports.first_free(other + 1)
+        write_json = dev_ports.write_json
+
+        def fail_write(path: Path, content: dict) -> None:
+            if path.name == failed_write:
+                raise OSError("interrupted write")
+            write_json(path, content)
+
+        with monkeypatch.context() as interrupted:
+            interrupted.setenv("HA_PORT", str(another))
+            interrupted.setattr(dev_ports, "write_json", fail_write)
+            with pytest.raises(OSError, match="interrupted write"):
+                dev_ports.http_port(config, fixed=False)
+        assert _data(config)["stable"]["server_port"] == other
+
     monkeypatch.delenv("HA_PORT")
 
     assert dev_ports.http_port(config, fixed=False) == own
@@ -159,17 +238,39 @@ def test_the_port_from_the_network_settings_comes_back_after_ha_port(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("outcome", "same_timestamp"), [("failed", False), ("promoted", False), ("failed", True), ("promoted", True)]
+)
 def test_a_pending_config_gets_the_port_too(
-    dev_ports: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    dev_ports: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str, *, same_timestamp: bool
 ) -> None:
-    """Home Assistant starts with the pending config, and falls back to the stable one."""
-    config = _config(tmp_path, dev_ports.HTTP_PORT, pending=dev_ports.HTTP_PORT)
-    asked = dev_ports.first_free(dev_ports.HTTP_PORT + 1)
+    """A temporary port serves both slots and preserves the preference of whichever HA retains."""
+    stable_port = dev_ports.HTTP_PORT
+    pending_port = dev_ports.first_free(stable_port + 1)
+    config = _config(tmp_path, stable_port, pending=pending_port)
+    data = _data(config)
+    data["stable"]["created_at"] = "2026-12-01T12:00:00+00:00"
+    data["pending"]["created_at"] = data["stable"]["created_at"] if same_timestamp else "2026-12-01T13:00:00+00:00"
+    store = config / ".storage" / "http"
+    store.write_text(json.dumps({"version": 3, "data": data}), encoding="utf-8")
+    asked = dev_ports.first_free(pending_port + 1)
     monkeypatch.setenv("HA_PORT", str(asked))
 
-    dev_ports.http_port(config, fixed=False)
+    assert dev_ports.http_port(config, fixed=False) == asked
 
-    assert [_data(config)[slot]["server_port"] for slot in ("stable", "pending")] == [asked, asked]
+    data = _data(config)
+    assert [data[slot]["server_port"] for slot in ("stable", "pending")] == [asked, asked]
+    if outcome == "promoted":
+        data["stable"] = data["pending"]
+        data["pending"] = None
+    else:
+        data["pending"]["error"] = "not_promoted"
+    store.write_text(json.dumps({"version": 3, "data": data}), encoding="utf-8")
+    monkeypatch.delenv("HA_PORT")
+
+    expected = pending_port if outcome == "promoted" else stable_port
+    assert dev_ports.http_port(config, fixed=False) == expected
+    assert _data(config)["stable"]["server_port"] == expected
 
 
 @pytest.mark.unit
@@ -197,21 +298,41 @@ def test_debugpy_moves_on_unless_a_port_is_asked_for(
     with pytest.raises(dev_ports.PortError, match="in use"):
         dev_ports.debugpy_port()
 
+    monkeypatch.delenv("HA_DEBUGPY_PORT")
+    selected_http = dev_ports.first_free(busy + 1)
+    monkeypatch.setattr(dev_ports, "DEBUGPY_PORT", selected_http)
+    assert dev_ports.debugpy_port(exclude=selected_http) > selected_http
+
+    monkeypatch.setenv("HA_DEBUGPY_PORT", str(selected_http))
+    with pytest.raises(dev_ports.PortError, match="distinct ports"):
+        dev_ports.debugpy_port(exclude=selected_http)
+
 
 @pytest.mark.unit
 def test_script_ha_takes_ha_url_then_the_recorded_port_then_8123(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Without the record, script/ha would talk to whichever instance holds 8123."""
+    """Only the seeded token may use the recorded port; explicit tokens need an explicit URL."""
     monkeypatch.syspath_prepend(str(LIB))
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("HA_URL", raising=False)
+    monkeypatch.delenv("HA_TOKEN", raising=False)
     client = importlib.import_module("ha_cli.client")
     assert client.default_url() == "http://127.0.0.1:8123"
 
     (tmp_path / ".local").mkdir()
     (tmp_path / ".local" / "ha-develop.json").write_text('{"port": 8125}\n', encoding="utf-8")
     assert client.default_url() == "http://127.0.0.1:8125"
+
+    monkeypatch.setenv("HA_TOKEN", "explicit-example")
+    assert client.default_url() is None
+    cli = importlib.import_module("ha_cli.__main__")
+    assert cli.main(["status"]) == client.EXIT_ERROR
+    assert "HA_URL or use --url" in capsys.readouterr().err
+    assert (
+        cli.build_parser("example").parse_args(["--url", "http://localhost:8126", "status"]).url
+        == "http://localhost:8126"
+    )
 
     monkeypatch.setenv("HA_URL", "http://homeassistant.test:8123")
     assert client.default_url() == "http://homeassistant.test:8123"
@@ -262,11 +383,11 @@ def test_a_rejected_token_without_a_local_instance_names_the_other_one(
     instance = importlib.import_module("ha_cli.instance")
     monkeypatch.setattr(instance, "LOCK_FILE", tmp_path / ".ha_run.lock")
 
-    assert "not running" in str(client.rejected_token("http://127.0.0.1:8123"))
+    assert "not running" in str(client.rejected_token("http://127.0.0.1:8123", seeded_token=True))
 
     with (tmp_path / ".ha_run.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        assert "--rotate" in str(client.rejected_token("http://127.0.0.1:8123"))
+        assert "--rotate" in str(client.rejected_token("http://127.0.0.1:8123", seeded_token=True))
 
 
 @pytest.mark.unit
@@ -277,6 +398,6 @@ def test_a_remote_instance_is_not_answered_with_starting_the_local_one(monkeypat
     url = "http://homeassistant.test:8123"
 
     assert "script/develop" not in str(client.unreachable(url))
-    assert "HA_TOKEN" in str(client.rejected_token(url))
-    assert "script/develop" not in str(client.rejected_token(url))
+    assert "HA_TOKEN" in str(client.rejected_token(url, seeded_token=False))
+    assert "script/develop" not in str(client.rejected_token(url, seeded_token=False))
     assert "script/develop" in str(client.unreachable("http://127.0.0.1:8124"))

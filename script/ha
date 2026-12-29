@@ -13,8 +13,8 @@
 # Listings are scoped to this repository's integration. Pass --all to widen them.
 #
 # Environment:
-#   HA_URL    instance URL (default: the port script/develop recorded in .local/ha-develop.json, else 8123)
-#   HA_TOKEN  access token; without it, the dev token, for loopback only
+#   HA_URL    instance URL (seeded-token default: the recorded development port, else 8123)
+#   HA_TOKEN  access token; requires HA_URL or --url; otherwise the dev token, for loopback only
 #
 # Exit codes:
 #   0 success · 1 command failed · 2 Home Assistant unreachable · 3 auth failed

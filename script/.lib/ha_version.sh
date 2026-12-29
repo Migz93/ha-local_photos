@@ -221,16 +221,18 @@ ha_version_released() {
     printf '%s' "$_PYPI_JSON_CACHE" | python3 -c 'import json, sys; sys.exit(sys.argv[1] not in json.load(sys.stdin)["releases"])' "$1"
 }
 
-# Print the Python minor version a Home Assistant release asks for — the lower bound of its requires-python, which
-# is what Home Assistant ships it with — or nothing when PyPI does not say.
+# Request a supported Python patch within the minor release Home Assistant ships with.
+# Return nothing when PyPI does not specify the lower bound.
 ha_python_for() {
     _pypi_populate_cache || return 1
     printf '%s' "$_PYPI_JSON_CACHE" | python3 -c '
 import json, re, sys
 files = json.load(sys.stdin)["releases"].get(sys.argv[1]) or []
 spec = next((f["requires_python"] for f in files if f.get("requires_python")), "")
-match = re.search(r">=\s*(\d+)\.(\d+)", spec)
-print(f"{match[1]}.{match[2]}" if match else "")
+match = re.search(r">=\s*(\d+)\.(\d+)(?:\.(\d+))?", spec)
+if match:
+    major, minor, patch = match.groups()
+    print(f">={major}.{minor}.{patch or 0},<{major}.{int(minor) + 1}")
 ' "$1"
 }
 
@@ -243,7 +245,7 @@ ha_version_newer() {
 # target_ha_version RESULT_VAR
 #
 # Resolves the Home Assistant version the tooling targets: HA_VERSION when it is
-# set, otherwise the minimum in hacs.json, where YEAR.MONTH.0 stands for the
+# set, otherwise the test pin for the hacs.json release train, falling back to the
 # latest patch of that month.
 #
 # Usage:
@@ -258,7 +260,12 @@ target_ha_version() {
             log_error "HA_VERSION not set and could not be determined from hacs.json"
             return 1
         fi
-        if [[ "$_tha_version" =~ ^[0-9]{4}\.[0-9]+\.0$ ]]; then
+        local _tha_pin
+        _tha_pin=$(ha_test_pin_version)
+        if [[ -n $_tha_pin && $(ha_release_train "$_tha_pin") == "$(ha_release_train "$_tha_version")" ]] &&
+            ! ha_version_newer "$_tha_version" "$_tha_pin"; then
+            _tha_version="$_tha_pin"
+        elif [[ "$_tha_version" =~ ^[0-9]{4}\.[0-9]+\.0$ ]]; then
             _tha_version="${_tha_version%.*}"
         fi
     fi

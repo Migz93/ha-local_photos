@@ -51,8 +51,9 @@ config_flow_handler/
 - A source with no device and no account — a market zone, a weather station, a value computed from other entities —
   takes the provider's fixed code for what it covers, or its coordinates, prefixed with the source key. Never the
   zone's display name.
-- Where nothing stable exists, set no unique ID and stop duplicates with `self._async_abort_entries_match()` on the
-  fields that identify the entry.
+- Discovery flows require a stable unique ID. Support discovery only when the integration can derive that ID.
+- For manual setup without a stable identifier, use `self._async_abort_entries_match()` on the fields that identify
+  the entry.
 
 ## Validate and walk the flow
 

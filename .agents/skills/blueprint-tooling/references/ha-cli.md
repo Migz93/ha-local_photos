@@ -33,8 +33,9 @@ every start, so there is nothing to set up and nothing to paste.
 | `--url` / `HA_URL` | see below                            | target another instance                                     |
 | `HA_TOKEN`         | the seeded token file, loopback only | authenticate as someone else                                |
 
-Without `--url` or `HA_URL`, the instance is `127.0.0.1` on the port `script/develop` recorded in
-`.local/ha-develop.json`, else on 8123.
+With the seeded development token and no `--url` or `HA_URL`, the instance is `127.0.0.1` on the port
+`script/develop` recorded in `.local/ha-develop.json`, else on 8123. When supplying an explicit `HA_TOKEN`, always
+set `HA_URL` or pass `--url` to select the intended instance.
 
 **Listings are scoped to this repository's integration by default.** The domain comes from `manifest.json`, so nothing
 has to be passed.
