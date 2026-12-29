@@ -237,7 +237,7 @@ gather_git_context() {
             "$SCRIPT_DIR/.lib" <<<"$PR_BODY" 2>/dev/null || true)
     fi
     if [[ -n "$PLANNED_VERSION" && "$PLANNED_VERSION" != *-* ]]; then
-        LAST_TAG=$(git describe --tags --abbrev=0 --exclude '*-*' 2>/dev/null || true)
+        LAST_TAG=$(git tag --merged HEAD --sort=-creatordate | awk '/^[vV]?[0-9]+[.][0-9]+[.][0-9]+$/ && !seen++ {print}')
     else
         LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || true)
     fi
