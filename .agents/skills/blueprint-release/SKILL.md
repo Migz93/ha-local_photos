@@ -125,6 +125,7 @@ Release-As: 1.2.0-beta.1
   the GitHub release body the Marketplace shows. A user who skips betas goes from `1.1.0` to `1.2.0` and misses the
   beta's features and any `BREAKING CHANGE`. Before merging the release pull request for a final version, go through
   the commits since the last final tag (`git log --oneline "$(git describe --tags --abbrev=0 --exclude '*-*')..HEAD"`)
+  or use `git log --oneline HEAD` for the first stable release
   and add what is missing to the notes by hand, breaking changes first. With a pending release PR, `script/release-notes`
   uses the last final tag for a stable version (`--prompt` skips the PR lookup and uses the latest tag). `CHANGELOG.md`
   and the release pull request's own notes still list only the delta to the last beta, so check them.
