@@ -124,7 +124,7 @@ Release-As: 1.2.0-beta.1
   included, as its base, so `1.2.0` after `1.2.0-beta.2` lists only what came after the beta — in `CHANGELOG.md` and in
   the GitHub release body the Marketplace shows. A user who skips betas goes from `1.1.0` to `1.2.0` and misses the
   beta's features and any `BREAKING CHANGE`. Before merging the release pull request for a final version, go through
-  the commits since the last stable version. Run `git tag --merged HEAD --sort=-creatordate` and find the first
+  the commits since the last stable version. Run `git log --oneline --decorate --simplify-by-decoration HEAD` and find the first
   stable version tag (for example, `v1.1.0`). Use `git log --oneline v1.1.0..HEAD` with that tag or
   `git log --oneline HEAD` for the first stable release,
   and add what is missing to the notes by hand, breaking changes first. With a pending release PR, `script/release-notes`

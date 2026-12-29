@@ -237,7 +237,17 @@ gather_git_context() {
             "$SCRIPT_DIR/.lib" <<<"$PR_BODY" 2>/dev/null || true)
     fi
     if [[ -n "$PLANNED_VERSION" && "$PLANNED_VERSION" != *-* ]]; then
-        LAST_TAG=$(git tag --merged HEAD --sort=-creatordate | awk '/^[vV]?[0-9]+[.][0-9]+[.][0-9]+$/ && !seen++ {print}')
+        local tag
+        local -a stable_tags=()
+        while IFS= read -r tag; do
+            if [[ "$tag" =~ ^[vV]?[0-9]+[.][0-9]+[.][0-9]+$ ]]; then
+                stable_tags+=(--match "$tag")
+            fi
+        done < <(git tag --merged HEAD)
+        LAST_TAG=""
+        if ((${#stable_tags[@]})); then
+            LAST_TAG=$(git describe --tags --abbrev=0 "${stable_tags[@]}" HEAD)
+        fi
     else
         LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || true)
     fi
