@@ -104,8 +104,10 @@ updates now and then stays inside those five.
 marked as pre-release only to users who turned on the repository's **Pre-release** switch, and every other release to
 everyone. The `release-asset` job marks the release as a pre-release when its version has a pre-release part.
 
-release-please plans a normal release unless told otherwise. Set the version with a footer as the **last line of the
-description** of the pull request that should trigger it — squash merging makes the description the commit body:
+To request a specific version, put the `Release-As` footer at the end of a commit message on your pull request.
+Leave a blank line before the footer. This repository builds the default squash message from the commits, so a
+footer in the PR description alone can be lost. Before confirming the squash merge, verify that the **final squash
+commit body** ends with the intended footer exactly once. For example:
 
 ```text
 Release-As: 1.2.0-beta.1
@@ -116,10 +118,9 @@ Release-As: 1.2.0-beta.1
 - **Every version of the beta series takes its own footer** — `-beta.2`, then `Release-As: 1.2.0` for the release
   itself. Without one, release-please derives the next version from the commits again: a `fix` merged after
   `1.2.0-beta.1` plans `1.2.1-beta.1`, not `1.2.0-beta.2`.
-- **Recovering a release pull request that planned the wrong version** — it belongs to the bot, so a footer in its
-  description does nothing. Open a pull request of your own whose last description line is
-  `Release-As: 1.2.0-beta.2`; squash merging puts it into the commit body, and an empty commit is enough. The next
-  release-please run re-plans the release pull request: title and both version files change.
+- **If the bot planned the wrong version**, add the corrected footer (for example, `Release-As: 1.2.0-beta.2`) to a
+  commit on your next change PR. Before merging, check that the final squash message contains only the intended
+  footer. After release-please runs, check the bot's updated PR title and both version files.
 - **The notes of the final release cover only the last beta.** release-please takes the latest release, pre-releases
   included, as its base, so `1.2.0` after `1.2.0-beta.2` lists only what came after the beta — in `CHANGELOG.md` and in
   the GitHub release body the Marketplace shows. A user who skips betas goes from `1.1.0` to `1.2.0` and misses the
